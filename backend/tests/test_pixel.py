@@ -30,12 +30,24 @@ def test_sprite_32():
 
 
 def test_sizes_and_palette():
-    for g in (16, 48):
+    for g in (16, 48, 64, 128):
         assert pixel.process(synthetic(), pixel.PixelOptions(grid_w=g, grid_h=g)).size == (g, g)
+    field = pixel.process(synthetic(), pixel.PixelOptions(grid_w=32, grid_h=48))
+    assert field.size == (32, 48) and np.asarray(field)[-2, :, 3].any()      # stands on the bottom edge
+    wide = pixel.process(Image.new("RGB", (1344, 768), (40, 90, 160)), pixel.PixelOptions(
+        grid_w=640, grid_h=360, remove_bg=False, crop=False, colors=48))
+    assert wide.size == (640, 360) and np.asarray(wide)[..., 3].min() == 255
     out = pixel.process(synthetic(), pixel.PixelOptions(palette="snes32", colors=6))
     assert pixel.color_count(out) <= 6
     tile = pixel.process(synthetic(), pixel.PixelOptions(remove_bg=False, crop=False))
     assert np.asarray(tile)[..., 3].min() == 255
+
+
+def test_main_subject_drops_extra_figure():
+    im = synthetic(); ImageDraw.Draw(im).ellipse((40, 700, 140, 980), fill=(30, 140, 60))   # second, smaller figure
+    a = np.asarray(pixel.process(im, pixel.PixelOptions(grid_w=64, grid_h=64, colors=8)))
+    rgb = a[a[..., 3] > 0][:, :3].astype(int)
+    assert not ((rgb[:, 1] > rgb[:, 0] + 60) & (rgb[:, 1] > rgb[:, 2] + 60)).any()   # no green left
 
 
 def test_sheet():
@@ -45,6 +57,6 @@ def test_sheet():
 
 
 if __name__ == "__main__":
-    test_sprite_32(); test_sizes_and_palette(); test_sheet()
+    test_sprite_32(); test_sizes_and_palette(); test_main_subject_drops_extra_figure(); test_sheet()
     pixel.preview(pixel.process(synthetic(), pixel.PixelOptions(colors=8))).save("outputs/_synthetic_preview.png")
     print("all ok")

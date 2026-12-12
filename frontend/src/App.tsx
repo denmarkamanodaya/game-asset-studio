@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, file, type Asset, type Config, type Enhanced } from './api'
+import { api, file, png, type Asset, type Config, type Enhanced } from './api'
 
 type Tab = 'generate' | 'library'
 
@@ -23,9 +23,8 @@ export default function App() {
         <nav>
           <button className={tab === 'generate' ? 'on' : ''} onClick={() => setTab('generate')}>Generate</button>
           <button className={tab === 'library' ? 'on' : ''} onClick={() => setTab('library')}>Library</button>
-          <a href="/learn/guide/" target="_blank" rel="noreferrer"><button>Learn ↗</button></a>
         </nav>
-        <span className="status">{cfg?.model} · {status}</span>
+        <span className="status">{cfg?.model} · {cfg && `${cfg.settings.vram_gib ?? '?'} GB GPU, ${cfg.settings.vram_profile} VRAM profile`} · {status}</span>
       </header>
       {cfg && (tab === 'generate' ? <Generate cfg={cfg} /> : <Library />)}
     </>
@@ -41,7 +40,7 @@ function Generate({ cfg }: { cfg: Config }) {
   const [cfgScale, setCfgScale] = useState(7)
   const [sampler, setSampler] = useState('dpmpp_2m_karras')
   const [batch, setBatch] = useState(4)
-  const [grid, setGrid] = useState(32)
+  const [size, setSize] = useState<[number, number]>(cfg.asset_types.sprite.size)
   const [palette, setPalette] = useState('adaptive')
   const [colors, setColors] = useState(cfg.asset_types.sprite.colors)
   const [removeBg, setRemoveBg] = useState(true)
@@ -59,20 +58,25 @@ function Generate({ cfg }: { cfg: Config }) {
   const [topP, setTopP] = useState(0.9)
   const [wantCard, setWantCard] = useState(true)
   const [enh, setEnh] = useState<Enhanced | null>(null)
-  const [lora, setLora] = useState(cfg.loras.includes('ffpx') ? 'ffpx' : '')
-  const [loraScale, setLoraScale] = useState(0.6)
+  const [lora, setLora] = useState(cfg.loras.includes(cfg.default_lora) ? cfg.default_lora : '')
+  const [loraScale, setLoraScale] = useState(cfg.default_lora_scale)
 
   const t = cfg.asset_types[assetType]
   const pickType = (k: string) => {
     const a = cfg.asset_types[k]
-    setAssetType(k); setColors(a.colors); setRemoveBg(a.remove_bg); if (k !== 'backdrop') setGrid(a.grid)
+    setAssetType(k); setColors(a.colors); setRemoveBg(a.remove_bg); setSize(a.size)
   }
-  const pixelOpts = { grid: assetType === 'backdrop' ? null : grid, palette, colors, remove_bg: removeBg, outline, bg_tolerance: tol }
+  const pixelOpts = { size, palette, colors, remove_bg: removeBg, outline, bg_tolerance: tol }
 
   async function doEnhance(subject: string): Promise<Enhanced> {
     const e = await api.enhance({ subject, asset_type: assetType, temperature, top_p: topP, item_card: wantCard })
     setEnh(e); setPrompt(e.prompt); setNegative(e.negative)
     return e
+  }
+  const [bibleMsg, setBibleMsg] = useState('')
+  async function reindex() {
+    setBusy(true); setErr('')
+    try { const r = await api.reindexBible(); setBibleMsg(`Game bible re-indexed: ${r.chunks} entries`) } catch (e) { setErr(String(e)) } finally { setBusy(false) }
   }
   async function enhanceOnly() {
     setBusy(true); setErr('')
@@ -121,7 +125,11 @@ function Generate({ cfg }: { cfg: Config }) {
             <label title="Nucleus sampling: only the most likely tokens whose probabilities add up to top-p">Top-p: {topP}<input type="range" min={0.1} max={1} step={0.05} value={topP} onChange={e => setTopP(+e.target.value)} /></label>
           </div>
           <label className="row"><input type="checkbox" checked={wantCard} onChange={e => setWantCard(e.target.checked)} />Also write an item card (JSON)</label>
-          <button className="ghost" disabled={busy || !prompt.trim()} onClick={enhanceOnly}>Enhance prompt only</button>
+          <div className="two">
+            <button className="ghost" disabled={busy || !prompt.trim()} onClick={enhanceOnly}>Enhance prompt only</button>
+            <button className="ghost" disabled={busy} title="Re-read data/bible/*.md after you edit your game bible" onClick={reindex}>Re-index game bible</button>
+          </div>
+          {bibleMsg && <div style={{ color: 'var(--dim)', fontSize: 11 }}>{bibleMsg}</div>}
         </fieldset>
         <label>Extra negative prompt<input value={negative} onChange={e => setNegative(e.target.value)} /></label>
         <div className="two">
@@ -147,12 +155,12 @@ function Generate({ cfg }: { cfg: Config }) {
           {cfg.samplers.map(s => <option key={s} value={s}>{SAMPLER_LABEL[s] ?? s}</option>)}</select></label>
         <hr style={{ borderColor: 'var(--line)', width: '100%' }} />
         <div className="two">
-          <label>Grid {assetType === 'backdrop' && '(256×224)'}
-            <select value={grid} disabled={assetType === 'backdrop'} onChange={e => setGrid(+e.target.value)}>
-              {cfg.grids.map(g => <option key={g} value={g}>{g}×{g}</option>)}</select></label>
+          <label title="Output size in game pixels. Recommended for a 640×360 web game (shown ×3 on 1080p): battle 64×64, boss 128×128, field 32×48, icons/tiles 32×32">Size
+            <select value={size.join('x')} onChange={e => setSize(e.target.value.split('x').map(Number) as [number, number])}>
+              {t.sizes.map(([w, h]) => <option key={`${w}x${h}`} value={`${w}x${h}`}>{w}×{h}{w === t.size[0] && h === t.size[1] ? ' (recommended)' : ''}</option>)}</select></label>
           <label>Palette<select value={palette} onChange={e => setPalette(e.target.value)}>
             {cfg.palettes.map(p => <option key={p}>{p}</option>)}</select></label>
-          <label>Max colours: {colors}<input type="range" min={2} max={assetType === 'backdrop' ? 64 : 32} value={colors} onChange={e => setColors(+e.target.value)} /></label>
+          <label>Max colours: {colors}<input type="range" min={2} max={assetType === 'backdrop' ? 64 : 48} value={colors} onChange={e => setColors(+e.target.value)} /></label>
           <label>BG tolerance: {tol}<input type="range" min={0} max={128} value={tol} onChange={e => setTol(+e.target.value)} /></label>
         </div>
         <label className="row"><input type="checkbox" checked={removeBg} onChange={e => setRemoveBg(e.target.checked)} />Remove background (transparent PNG)</label>
@@ -175,7 +183,9 @@ function Generate({ cfg }: { cfg: Config }) {
                   <span style={{ color: '#ffb74d' }} title="Little background was removed: the image may have a frame or several subjects">⚠ check background</span>}
                 <img src={file(a.pixel_path, bust[a.id])} alt="native" style={{ imageRendering: 'pixelated' }} />
                 <span className="sp">
-                  <a href={file(a.pixel_path, bust[a.id])} download><button className="ghost">PNG</button></a>
+                  <a href={png(a.id)} download><button className="ghost" title="Native size, for the game engine">PNG</button></a>
+                  <a href={png(a.id, 3)} download><button className="ghost" title="×3 nearest-neighbour (640×360 game on a 1080p screen)">×3</button></a>
+                  <a href={png(a.id, 4)} download><button className="ghost" title="×4 nearest-neighbour">×4</button></a>
                   <button className="ghost" disabled={!!a.saved} onClick={() => save(a)}>{a.saved ? 'Saved' : 'Save'}</button>
                 </span>
               </div>

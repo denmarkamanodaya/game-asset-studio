@@ -7,9 +7,12 @@ from diffusers import (AutoencoderKL, DDIMScheduler, DPMSolverMultistepScheduler
                        EulerAncestralDiscreteScheduler, EulerDiscreteScheduler,
                        StableDiffusionXLPipeline, UniPCMultistepScheduler)
 
+from . import settings
 from .config import MODELS, SDXL_DIR, VAE_FIX_DIR
 
-LORA_DIR = MODELS / "lora"
+from .config import ROOT
+
+LORA_DIRS = [ROOT / "styles", MODELS / "lora"]     # styles/ = LoRAs that ship with the repo; models/lora = downloaded/trained
 
 SAMPLERS = {
     "dpmpp_2m_karras": (DPMSolverMultistepScheduler, {"use_karras_sigmas": True}),
@@ -21,12 +24,16 @@ SAMPLERS = {
     "ddim": (DDIMScheduler, {}),
 }
 
+ENGINE_MIN_PX, ENGINE_MAX_PX = 896, 1152
 BACKENDS = {"pytorch": None, "triton-fp16": "unet_fp16", "triton-int8": "unet_int8"}
 
 # The two text encoders (1.6 GB) run once per request. Keeping them in RAM and moving them to the GPU only to
 # encode (~0.15 s over PCIe 5) leaves room for the LLM next to SDXL on a 16 GB card (see BENCHMARKS.md, Phase 3).
-OFFLOAD_TEXT_ENCODERS = True
-PYTORCH_MAX_CHUNK = 2
+# VRAM_PROFILE (settings.py): high = as described; medium = chunks of 1; low = diffusers model CPU offload.
+PROFILE = settings.vram_profile()
+LOW_VRAM = PROFILE == "low"
+OFFLOAD_TEXT_ENCODERS = not LOW_VRAM          # low: the offload hooks move every model instead
+PYTORCH_MAX_CHUNK = 2 if PROFILE == "high" else 1
 
 _lock = threading.Lock()
 _pipe: StableDiffusionXLPipeline | None = None
@@ -43,7 +50,10 @@ def get_pipe() -> StableDiffusionXLPipeline:
         vae = AutoencoderKL.from_pretrained(VAE_FIX_DIR, torch_dtype=torch.float16)
         _pipe = StableDiffusionXLPipeline.from_pretrained(
             SDXL_DIR, vae=vae, torch_dtype=torch.float16, variant="fp16", use_safetensors=True)
-        _pipe.to("cuda")
+        if LOW_VRAM:
+            _pipe.enable_model_cpu_offload()   # ~4 GB peak instead of ~9 GB; slower (models stream over PCIe)
+        else:
+            _pipe.to("cuda")
         if OFFLOAD_TEXT_ENCODERS:
             _pipe.text_encoder.to("cpu"); _pipe.text_encoder_2.to("cpu"); torch.cuda.empty_cache()
         _pipe.set_progress_bar_config(disable=True)
@@ -67,7 +77,7 @@ def _use_backend(pipe, backend: str):
         from .triton_unet import ensure_only, triton_ready
         if triton_ready():
             ensure_only(None)       # free the engine's VRAM for the 5 GB PyTorch U-Net
-        if next(_torch_unet.parameters()).device.type != "cuda":
+        if not LOW_VRAM and next(_torch_unet.parameters()).device.type != "cuda":
             _torch_unet.to("cuda")
         object.__setattr__(pipe, "unet", _torch_unet)
         return
@@ -82,11 +92,13 @@ def _use_backend(pipe, backend: str):
 
 
 def list_loras() -> dict:
-    """name -> .safetensors path for every LoRA under models/lora (one folder per LoRA)."""
+    """name -> .safetensors path for every LoRA under styles/ and models/lora (one folder per LoRA).
+    A trained copy in models/lora wins over the shipped one in styles/."""
     out = {}
-    for f in sorted(LORA_DIR.rglob("*.safetensors")):
-        if ".cache" not in f.parts and "checkpoints" not in f.parts:
-            out[f.stem] = f
+    for d in LORA_DIRS:
+        for f in sorted(d.rglob("*.safetensors")) if d.exists() else []:
+            if ".cache" not in f.parts and "checkpoints" not in f.parts:
+                out[f.stem] = f
     return out
 
 
@@ -136,7 +148,9 @@ def _encode(pipe, prompt: str, negative: str, batch: int) -> dict:
 def generate(prompt: str, negative: str, *, seed: int, steps: int, cfg: float, sampler: str,
              batch: int, width: int, height: int, seamless: bool = False, backend: str = "pytorch",
              lora: str | None = None, lora_scale: float = 1.0):
-    if seamless or lora:
+    # The TensorRT engines are built for 896-1152 px (latent 112-144) and fixed weights: other sizes, seamless
+    # tiles and LoRAs run on the PyTorch U-Net.
+    if seamless or lora or not (ENGINE_MIN_PX <= width <= ENGINE_MAX_PX and ENGINE_MIN_PX <= height <= ENGINE_MAX_PX):
         backend = "pytorch"
     with _lock:
         pipe = get_pipe()

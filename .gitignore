@@ -35,3 +35,13 @@ models/llm/
 data/chroma/
 data/lora/*/prep/
 data/lora/*/_src_*
+
+# personal study guide (published separately, not part of the repo)
+docs/guide/
+backend/tools/make_guide_figures.py
+
+# local test copies and scratch outputs
+outputs/_*
+
+# the style LoRA that ships with the repo
+!styles/**/*.safetensors

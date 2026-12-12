@@ -13,13 +13,13 @@ Add more files to data/bible/: every *.md file here is indexed.
 chibi proportions about 2.5 heads tall. Light comes from the top left.
 
 ### Palette
-SNES 15-bit colour, at most 32 colours per sprite sheet and 16 per icon. Party members each own one signature colour:
+SNES 15-bit colour: 24 colours per battle character, 32 per boss, 16 per icon or field sprite. Party members each own one signature colour:
 fire = crimson/orange, ice = pale cyan/white, earth = olive/brown, light = gold/cream, shadow = violet/charcoal.
 Skin tones: 3 shades. Metals: steel uses 3 blue-greys, gold uses 3 warm yellows.
 
 ### Asset sizes
-Character sprites 32x32 (bosses 48x48), item and skill icons 16x16 or 32x32, map tiles 32x32 seamless,
-battle backdrops 256x224.
+Base resolution 640x360 (shown x3 on 1080p screens). Battle characters 64x64, bosses 128x128, overworld/field
+sprites 32x48, item and skill icons 32x32, map tiles 32x32 seamless, battle backdrops 640x360.
 
 ## World and lore
 ### The world of Valdris (EXAMPLE)

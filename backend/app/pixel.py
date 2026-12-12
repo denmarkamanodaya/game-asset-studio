@@ -3,15 +3,18 @@
 Steps: downscale to a working size -> background removal (edge flood-fill on the background
 colour) -> crop to content -> fit to the grid (box filter) -> palette quantisation (no dither)
 -> snap to SNES RGB555 -> binary alpha + orphan-pixel cleanup -> optional 1 px outline."""
-from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 from .palettes import hex_to_rgb, load_palettes
 
-WORK = 256  # working resolution for masking
+def work_size(grid_w: int, grid_h: int) -> int:
+    """Working resolution for masking/cropping: at least 4x the target so the box filter has real pixels to
+    average (256 for 64x64 sprites, 512 for 128x128 bosses), capped at 1024."""
+    return int(min(1024, max(256, 4 * max(grid_w, grid_h))))
 
 
 @dataclass
@@ -31,43 +34,22 @@ class PixelOptions:
 
 def _bg_mask(rgb: np.ndarray, tol: int) -> np.ndarray:
     """True where pixel is background: connected to the border and close to the border colour."""
-    h, w, _ = rgb.shape
     border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]]).astype(np.int32)
     bg = np.median(border, axis=0)
     close = np.sqrt(((rgb.astype(np.int32) - bg) ** 2).sum(-1)) <= tol
-    mask = np.zeros((h, w), bool)
-    q = deque()
-    for y in range(h):
-        for x in (0, w - 1):
-            if close[y, x] and not mask[y, x]:
-                mask[y, x] = True; q.append((y, x))
-    for x in range(w):
-        for y in (0, h - 1):
-            if close[y, x] and not mask[y, x]:
-                mask[y, x] = True; q.append((y, x))
-    while q:
-        y, x = q.popleft()
-        for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
-            if 0 <= ny < h and 0 <= nx < w and close[ny, nx] and not mask[ny, nx]:
-                mask[ny, nx] = True; q.append((ny, nx))
-    return mask
+    lab, _ = ndimage.label(close)                       # 4-connected regions of background-coloured pixels
+    edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    return np.isin(lab, edge[edge > 0])
 
 
 def _components(fg: np.ndarray):
-    """4-connected components of the foreground: list of (area, y0, y1, x0, x1, label)."""
-    h, w = fg.shape
-    lab = np.zeros((h, w), np.int32); comps = []; n = 0
-    for sy, sx in zip(*np.nonzero(fg)):
-        if lab[sy, sx]:
-            continue
-        n += 1; lab[sy, sx] = n; q = deque([(sy, sx)]); area = 0; y0 = y1 = sy; x0 = x1 = sx
-        while q:
-            y, x = q.popleft(); area += 1
-            y0, y1, x0, x1 = min(y0, y), max(y1, y), min(x0, x), max(x1, x)
-            for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
-                if 0 <= ny < h and 0 <= nx < w and fg[ny, nx] and not lab[ny, nx]:
-                    lab[ny, nx] = n; q.append((ny, nx))
-        comps.append((area, y0, y1, x0, x1, n))
+    """4-connected components of the foreground: (labels, [(area, y0, y1, x0, x1, label), ...]) with inclusive bounds."""
+    lab, n = ndimage.label(fg)
+    if n == 0:
+        return lab, []
+    areas = np.bincount(lab.ravel(), minlength=n + 1)
+    comps = [(int(areas[i + 1]), sl[0].start, sl[0].stop - 1, sl[1].start, sl[1].stop - 1, i + 1)
+             for i, sl in enumerate(ndimage.find_objects(lab))]
     return lab, comps
 
 
@@ -124,10 +106,9 @@ def _despeckle(rgb: np.ndarray, alpha: np.ndarray, passes: int = 1) -> np.ndarra
         p = np.pad(key, 1, constant_values=-1)
         nb = np.stack([p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]], -1)
         out = rgb.copy()
-        for y, x in zip(*np.nonzero(alpha)):
+        lonely = alpha & ~(nb == key[..., None]).any(-1)    # matches none of its 4 neighbours
+        for y, x in zip(*np.nonzero(lonely)):
             n = nb[y, x]
-            if (n == key[y, x]).any():
-                continue
             vals, cnt = np.unique(n[n >= 0], return_counts=True)
             if len(cnt) and cnt.max() >= 3:
                 v = int(vals[cnt.argmax()]); out[y, x] = (v >> 16 & 255, v >> 8 & 255, v & 255)
@@ -156,15 +137,18 @@ last_stats: dict = {}
 def process(img: Image.Image, opts: PixelOptions) -> Image.Image:
     """Return an RGBA image of size grid_w x grid_h. Sets last_stats['bg_fraction']."""
     img = img.convert("RGB")
-    aspect = img.height / img.width
-    work = img.resize((WORK, max(1, round(WORK * aspect))), Image.Resampling.BOX)
+    if opts.remove_bg or opts.crop:
+        W = work_size(opts.grid_w, opts.grid_h)
+        work = img.resize((W, max(1, round(W * img.height / img.width))), Image.Resampling.BOX)
+    else:
+        W, work = img.width, img      # tiles / backdrops: box-filter straight from the full image
     rgb = np.asarray(work)
     fg = ~_bg_mask(rgb, opts.bg_tolerance) if opts.remove_bg else np.ones(rgb.shape[:2], bool)
     last_stats["bg_fraction"] = round(float(1 - fg.mean()), 3)
 
     if opts.crop and opts.remove_bg and fg.any():
         if opts.main_subject:
-            fg = _main_subject(fg)
+            fg = _main_subject(fg, pad=max(6, W // 40))
         ys, xs = np.where(fg)
         y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
         rgb, fg = rgb[y0:y1, x0:x1], fg[y0:y1, x0:x1]

@@ -1,6 +1,7 @@
 """Build a stand-in style dataset: SDXL + pixel-art-xl LoRA -> our pixel pipeline -> small game sprites/icons.
 Replace/extend data/lora/<name>/raw/ with your own art later (PNG + same-name .txt caption).
-Usage (from backend/lora):  python make_dataset.py [name]"""
+Usage (from backend/lora):  python make_dataset.py [name] [--grid 64] [--colors 24]"""
+import argparse
 import sys
 from pathlib import Path
 
@@ -10,8 +11,13 @@ from PIL import Image  # noqa: E402
 from backend.app import generator, pixel  # noqa: E402
 from backend.app.templates import ASSET_TYPES, build_prompt  # noqa: E402
 
-NAME = sys.argv[1] if len(sys.argv) > 1 else "ffpx"
-TRIGGER = "ffpx style"
+ap = argparse.ArgumentParser()
+ap.add_argument("name", nargs="?", default="ffpx64")
+ap.add_argument("--grid", type=int, default=64, help="pixel size of every training image (the style's pixel scale)")
+ap.add_argument("--colors", type=int, default=24)
+ap.add_argument("--trigger", default="ffpx style")
+ARGS = ap.parse_args()
+NAME, TRIGGER = ARGS.name, ARGS.trigger
 OUT = ROOT / "data" / "lora" / NAME / "raw"
 OUT.mkdir(parents=True, exist_ok=True)
 SPRITES = ["fire mage in a red robe", "ice knight in silver plate armour", "forest archer in a green hood",
@@ -37,7 +43,7 @@ def run():
         imgs, info = generator.generate(pos, neg, seed=1000 + i, steps=30, cfg=7.0, sampler="dpmpp_2m_karras",
                                         batch=1, width=t["width"], height=t["height"], backend="pytorch",
                                         lora="pixel-art-xl", lora_scale=1.0)
-        opts = pixel.PixelOptions(grid_w=32, grid_h=32, colors=16, remove_bg=True, crop=True)
+        opts = pixel.PixelOptions(grid_w=ARGS.grid, grid_h=ARGS.grid, colors=ARGS.colors, remove_bg=True, crop=True)
         px = pixel.process(imgs[0], opts)
         bgf = pixel.last_stats.get("bg_fraction", 1)
         flat = Image.new("RGB", px.size, (255, 255, 255))

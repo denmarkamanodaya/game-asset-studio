@@ -5,9 +5,10 @@ export type Asset = {
   timings: Record<string, number | string>; extra: Record<string, unknown>;
 }
 export type Config = {
-  asset_types: Record<string, { label: string; grid: number; colors: number; remove_bg: boolean }>;
-  samplers: string[]; palettes: string[]; grids: number[]; model: string; backends: Record<string, boolean>;
-  llm: boolean; loras: string[];
+  asset_types: Record<string, { label: string; size: [number, number]; sizes: [number, number][]; colors: number; remove_bg: boolean }>;
+  samplers: string[]; palettes: string[]; model: string; backends: Record<string, boolean>;
+  llm: boolean; loras: string[]; default_lora: string; default_lora_scale: number;
+  settings: { vram_profile: string; vram_gib: number | null; use_triton: boolean; llm_enabled: boolean; llm_base_url: string; llm_model: string; guardrails: boolean };
 }
 export type ItemCard = {
   name: string; type: string; element: string; rarity: string; stats: Record<string, number>;
@@ -43,4 +44,5 @@ export const api = {
   library: () => j<Asset[]>(fetch('/api/library')),
   exportSheet: (b: unknown) => j<{ png: string; json: string; frames: unknown[] }>(post('/api/export', b)),
 }
+export const png = (id: string, scale = 1) => `/api/assets/${id}/png?scale=${scale}`
 export const file = (p: string, bust = '') => `/files/${p}${bust ? `?v=${bust}` : ''}`

@@ -1,7 +1,7 @@
 # Benchmarks
 
 ## Phase 0 – environment smoke test (2026-12-12)
-- FP16 4096² matmul: ~17 TFLOPS. Not representative: LM Studio was using ~11.6 GB of VRAM and 95 % of the GPU at the time.
+- FP16 4096² matmul: ~17 TFLOPS. Not representative: another local AI app was using ~11.6 GB of VRAM and 95 % of the GPU at the time.
 
 ## Phase 1 – PyTorch baseline (2026-12-12)
 SDXL base 1.0, diffusers 0.43, PyTorch 2.15 cu134, FP16, SDPA attention, VAE slicing, nothing else on the GPU.

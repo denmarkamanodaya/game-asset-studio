@@ -8,7 +8,7 @@ import numpy as np
 import torch
 import tritonclient.grpc as grpcclient
 
-TRITON_GRPC = "127.0.0.1:8101"
+from .settings import TRITON_GRPC, USE_TRITON, vram_profile
 
 
 class TritonUNet(torch.nn.Module):
@@ -56,6 +56,8 @@ class TritonUNet(torch.nn.Module):
 
 
 def triton_ready(url: str = TRITON_GRPC) -> bool:
+    if not USE_TRITON or vram_profile() == "low":
+        return False
     try:
         return grpcclient.InferenceServerClient(url).is_server_ready()
     except Exception:

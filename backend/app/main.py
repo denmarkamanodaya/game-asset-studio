@@ -1,4 +1,5 @@
 """FastAPI orchestrator. Run from the project root:  uvicorn backend.app.main:app --port 8000"""
+import io
 import json
 import random
 import re
@@ -13,7 +14,7 @@ from PIL import Image
 from prometheus_client import CONTENT_TYPE_LATEST, Histogram, generate_latest
 from pydantic import BaseModel, Field
 
-from . import generator, library, llm, pixel, rag, spritesheet
+from . import generator, library, llm, pixel, rag, settings, spritesheet
 from .config import FRONTEND_DIST, MODEL_NAME, OUTPUTS, ROOT
 from .palettes import load_palettes
 from .templates import ASSET_TYPES, build_prompt
@@ -35,7 +36,8 @@ class GenerateReq(BaseModel):
     cfg: float = Field(7.0, ge=0, le=20)
     sampler: str = "dpmpp_2m_karras"
     batch: int = Field(4, ge=1, le=4)
-    grid: int | None = None          # 16 / 32 / 48 for sprites, icons and tiles
+    size: tuple[int, int] | None = None   # output pixel size (w, h); default: the asset type's size
+    grid: int | None = None          # legacy: square size
     palette: str = "adaptive"
     colors: int | None = Field(None, ge=2, le=256)
     remove_bg: bool | None = None
@@ -57,6 +59,7 @@ class EnhanceReq(BaseModel):
 
 
 class ReprocessReq(BaseModel):
+    size: tuple[int, int] | None = None
     grid: int | None = None
     palette: str = "adaptive"
     colors: int | None = None
@@ -76,12 +79,16 @@ class ExportReq(BaseModel):
     padding: int = 0
 
 
-def _opts(asset_type: str, grid, palette, colors, remove_bg, outline, tol) -> pixel.PixelOptions:
+def _size(asset_type: str, size, grid) -> tuple[int, int]:
+    gw, gh = size or ((grid, grid) if grid else ASSET_TYPES[asset_type]["size"])
+    if not (8 <= gw <= 1024 and 8 <= gh <= 1024):
+        raise HTTPException(400, "size must be between 8 and 1024 pixels")
+    return int(gw), int(gh)
+
+
+def _opts(asset_type: str, size, grid, palette, colors, remove_bg, outline, tol) -> pixel.PixelOptions:
     t = ASSET_TYPES[asset_type]
-    if asset_type == "backdrop":          # fixed SNES frame size
-        gw, gh = t["grid"], t["grid_h"]
-    else:
-        gw = gh = grid or t["grid"]
+    gw, gh = _size(asset_type, size, grid)
     return pixel.PixelOptions(grid_w=gw, grid_h=gh, palette=palette, colors=colors or t["colors"],
                               remove_bg=t["remove_bg"] if remove_bg is None else remove_bg,
                               crop=t["crop"], outline=outline, bg_tolerance=tol)
@@ -122,10 +129,11 @@ def _backend_status():
 
 @app.get("/api/config")
 def config():
-    return {"asset_types": {k: {kk: v[kk] for kk in ("label", "grid", "colors", "remove_bg", "width", "height")}
+    return {"asset_types": {k: {**{kk: v[kk] for kk in ("label", "size", "sizes", "colors", "remove_bg", "width", "height")}}
                             for k, v in ASSET_TYPES.items()},
             "samplers": list(generator.SAMPLERS), "palettes": ["adaptive", *load_palettes()],
-            "grids": [16, 32, 48], "model": MODEL_NAME, "backends": _backend_status(), "llm": llm.llm_ready(),
+            "model": MODEL_NAME, "settings": settings.public(), "default_lora": settings.DEFAULT_LORA,
+            "default_lora_scale": settings.DEFAULT_LORA_SCALE, "backends": _backend_status(), "llm": llm.llm_ready(),
             "loras": list(generator.list_loras())}
 
 
@@ -149,7 +157,7 @@ def generate(req: GenerateReq):
                                       batch=req.batch, width=t["width"], height=t["height"], seamless=t["seamless"],
                                       backend=backend, lora=req.lora, lora_scale=req.lora_scale)
     GEN_SECONDS.labels(info["backend"], str(req.batch)).observe(info["gen_ms"] / 1000)
-    opts = _opts(req.asset_type, req.grid, req.palette, req.colors, req.remove_bg, req.outline, req.bg_tolerance)
+    opts = _opts(req.asset_type, req.size, req.grid, req.palette, req.colors, req.remove_bg, req.outline, req.bg_tolerance)
     day = OUTPUTS / datetime.now().strftime("%Y-%m-%d"); day.mkdir(exist_ok=True)
     results = []
     for img, s in zip(images, info["seeds"]):
@@ -219,13 +227,28 @@ def bible_reindex():
 @app.post("/api/assets/{asset_id}/reprocess")
 def reprocess(asset_id: str, req: ReprocessReq):
     a = library.get(asset_id) or _404()
-    opts = _opts(a["asset_type"], req.grid, req.palette, req.colors, req.remove_bg, req.outline, req.bg_tolerance)
+    opts = _opts(a["asset_type"], req.size, req.grid, req.palette, req.colors, req.remove_bg, req.outline, req.bg_tolerance)
     pix, prev, post_ms, ncol, bgf = _process_and_store(asset_id, ROOT / a["raw_path"], opts)
     library.update(asset_id, grid_w=opts.grid_w, grid_h=opts.grid_h, palette=opts.palette, colors=opts.colors,
                    timings={**a["timings"], "post_ms": post_ms},
                    extra={**a["extra"], "colors_used": ncol, "remove_bg": opts.remove_bg, "outline": opts.outline,
                           "bg_fraction": bgf})
     return library.get(asset_id)
+
+
+@app.get("/api/assets/{asset_id}/png")
+def asset_png(asset_id: str, scale: int = 1):
+    """The finished pixel PNG, optionally enlarged by a whole number with nearest-neighbour (crisp pixels)."""
+    a = library.get(asset_id) or _404()
+    if not 1 <= scale <= 16:
+        raise HTTPException(400, "scale must be 1-16")
+    img = Image.open(ROOT / a["pixel_path"])
+    if scale > 1:
+        img = pixel.preview(img, scale)
+    buf = io.BytesIO(); img.save(buf, "PNG")
+    name = f'{a["name"] or a["id"]}_{a["grid_w"]}x{a["grid_h"]}{f"@{scale}x" if scale > 1 else ""}.png'
+    return Response(buf.getvalue(), media_type="image/png",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/assets/{asset_id}/save")
@@ -266,10 +289,6 @@ def files(path: str):
     if not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file():
         _404()
     return FileResponse(p, headers={"Cache-Control": "no-cache"})
-
-
-# Study guide (docs/guide/index.html, figures in docs/img and docs/guide/img): http://127.0.0.1:8000/learn/guide/
-app.mount("/learn", StaticFiles(directory=ROOT / "docs", html=True), name="learn")
 
 
 @app.get("/metrics")

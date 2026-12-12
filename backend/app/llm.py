@@ -1,7 +1,8 @@
 """Phase 3 LLM features: RAG prompt enhancer and item-card generator, wrapped in NeMo Guardrails.
 
-LLM: Qwen3-4B-Instruct-2507, NVFP4 TensorRT-LLM engine on Triton (container asset-studio-llm), reached through
-Triton's OpenAI-compatible frontend on :9000 (model name "ensemble").
+LLM: any OpenAI-compatible server (settings.LLM_BASE_URL / LLM_MODEL). Default: Qwen3-4B-Instruct-2507 as an
+NVFP4 TensorRT-LLM engine on Triton (container asset-studio-llm), OpenAI frontend on :9000, model "ensemble".
+LM Studio, Ollama, llama.cpp or vLLM work too (see .env.example).
 """
 import json
 import re
@@ -12,12 +13,12 @@ import time
 from openai import OpenAI
 from prometheus_client import Histogram
 
-from . import rag
+from . import rag, settings
 from .config import ROOT
 
-LLM_URL = "http://127.0.0.1:9000/v1"
-MODEL = "ensemble"
-_client = OpenAI(base_url=LLM_URL, api_key="local", timeout=90, max_retries=0)
+LLM_URL = settings.LLM_BASE_URL
+MODEL = settings.LLM_MODEL
+_client = OpenAI(base_url=LLM_URL, api_key=settings.LLM_API_KEY, timeout=settings.LLM_TIMEOUT, max_retries=0)
 
 LLM_SECONDS = Histogram("asset_llm_seconds", "LLM call latency", ["task"], buckets=(0.1, 0.25, 0.5, 1, 2, 4, 8, 16))
 RAIL_SECONDS = Histogram("asset_rail_seconds", "Guardrails check latency", ["direction"],
@@ -28,6 +29,8 @@ _rails_lock = threading.Lock()
 
 
 def llm_ready() -> bool:
+    if not settings.LLM_ENABLED:
+        return False
     try:
         return any(m.id == MODEL for m in _client.with_options(timeout=2).models.list().data)
     except Exception:
@@ -41,12 +44,19 @@ def _get_rails():
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))          # config/actions.py imports backend.app.rag
         from nemoguardrails import LLMRails, RailsConfig
-        _rails = LLMRails(RailsConfig.from_path(str(ROOT / "backend" / "guardrails" / "config")))
+        cfg = RailsConfig.from_path(str(ROOT / "backend" / "guardrails" / "config"))
+        for m in cfg.models:                       # the LLM judge uses the same server as the enhancer
+            if m.type == "main":
+                m.model = MODEL
+                m.parameters = {**(m.parameters or {}), "base_url": LLM_URL, "api_key": settings.LLM_API_KEY}
+        _rails = LLMRails(cfg)
     return _rails
 
 
 def guard(text: str, direction: str) -> dict:
     """Run the input or output rails on one message. Returns {allowed, rail, ms}."""
+    if not settings.GUARDRAILS:
+        return {"direction": direction, "allowed": True, "rail": None, "ms": 0, "disabled": True}
     from nemoguardrails.rails.llm.options import RailType
     role, rt = ("user", RailType.INPUT) if direction == "input" else ("assistant", RailType.OUTPUT)
     t = time.perf_counter()
@@ -99,7 +109,8 @@ Reply with JSON only: {{"subject": "...", "negative": "...", "match": "..."}}
 GAME BIBLE (retrieved):
 {context}"""
 
-ASSET_WORDS = {"sprite": "character or creature sprite", "icon": "item or skill icon",
+ASSET_WORDS = {"sprite": "battle character or creature sprite", "boss": "huge boss monster sprite",
+               "field": "small overworld character sprite", "icon": "item or skill icon",
                "tile": "seamless map tile", "backdrop": "battle backdrop scene"}
 
 

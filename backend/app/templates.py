@@ -7,39 +7,65 @@ NEGATIVE = ("photo, photorealistic, realistic, 3d render, blurry, soft focus, sm
             "anti-aliasing, noise, jpeg artifacts, text, letters, watermark, signature, logo, frame, "
             "border, cropped, out of frame, multiple views, deformed, extra limbs")
 
+# Sizes follow a 640x360 base resolution (x3 = 1920x1080), the usual choice for a modern pixel-art web game:
+# battle characters 64x64, bosses 128x128, overworld sprites 32x48, icons and map tiles 32x32, backdrops 640x360.
+# "size" is the default (w, h); "sizes" are the choices offered in the UI. Bigger sizes keep more colours.
+SPRITE_NEG = ("sprite sheet, character sheet, reference sheet, multiple characters, multiple views, turnaround, "
+              "lineup, item sheet, separate items, group, crowd, duplicates, background scenery, ground, shadow")
 ASSET_TYPES = {
     "sprite": {
-        "label": "Character sprite",
-        "template": "pixel art of one single character, solo, full body, standing, facing forward, centered, "
-                    "plain white background, {prompt}, " + STYLE,
-        "negative_extra": "sprite sheet, character sheet, reference sheet, multiple characters, multiple views, turnaround, "
-                          "lineup, item sheet, separate items, group, crowd, duplicates, background scenery, ground, shadow",
+        "label": "Battle character (64×64)",
+        "template": "pixel art of one single character, solo, full body, battle stance, facing forward, centered, "
+                    "plain white background, detailed, {prompt}, " + STYLE,
+        "negative_extra": SPRITE_NEG,
         "width": 1024, "height": 1024,
-        "grid": 32, "remove_bg": True, "crop": True, "seamless": False, "colors": 16,
+        "size": (64, 64), "sizes": [(48, 48), (64, 64), (96, 96)],
+        "remove_bg": True, "crop": True, "seamless": False, "colors": 24,
+    },
+    "boss": {
+        "label": "Boss / big monster (128×128)",
+        "template": "pixel art of one single huge monster boss, solo, full body, menacing, centered, "
+                    "plain white background, highly detailed, {prompt}, " + STYLE,
+        "negative_extra": SPRITE_NEG + ", small, cute",
+        "width": 1024, "height": 1024,
+        "size": (128, 128), "sizes": [(96, 96), (128, 128), (160, 160), (192, 192)],
+        "remove_bg": True, "crop": True, "seamless": False, "colors": 32,
+    },
+    "field": {
+        "label": "Overworld / field sprite (32×48)",
+        "template": "pixel art of one single small character, solo, full body, standing, facing forward, "
+                    "simple chibi proportions, centered, plain white background, {prompt}, " + STYLE,
+        "negative_extra": SPRITE_NEG,
+        "width": 1024, "height": 1024,
+        "size": (32, 48), "sizes": [(16, 24), (24, 32), (32, 48), (48, 64)],
+        "remove_bg": True, "crop": True, "seamless": False, "colors": 16,
     },
     "icon": {
-        "label": "Item / skill icon",
+        "label": "Item / skill icon (32×32)",
         "template": "pixel art game item icon of one single object, large and centered, plain white background, "
                     "{prompt}, " + STYLE,
         "negative_extra": "icon sheet, item set, collection, grid, multiple objects, character, hands, background scenery",
         "width": 1024, "height": 1024,
-        "grid": 32, "remove_bg": True, "crop": True, "seamless": False, "colors": 16,
+        "size": (32, 32), "sizes": [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64)],
+        "remove_bg": True, "crop": True, "seamless": False, "colors": 16,
     },
     "tile": {
-        "label": "Map tile (seamless)",
+        "label": "Map tile, seamless (32×32)",
         "template": "seamless tileable pixel art texture of {prompt}, top-down game map tile, "
                     "repeating pattern, fills the whole frame, " + STYLE,
         "negative_extra": "character, object in center, border, vignette, perspective",
         "width": 1024, "height": 1024,
-        "grid": 32, "remove_bg": False, "crop": False, "seamless": True, "colors": 16,
+        "size": (32, 32), "sizes": [(16, 16), (32, 32), (48, 48), (64, 64)],
+        "remove_bg": False, "crop": False, "seamless": True, "colors": 16,
     },
     "backdrop": {
-        "label": "Battle backdrop",
+        "label": "Battle backdrop (640×360)",
         "template": "pixel art battle background of {prompt}, side view landscape, wide scenic "
                     "environment, no characters, " + STYLE,
         "negative_extra": "characters, people, monsters, UI, text",
-        "width": 1152, "height": 1008,          # 8:7 like the SNES 256x224 frame
-        "grid": 256, "grid_h": 224, "remove_bg": False, "crop": False, "seamless": False, "colors": 32,
+        "width": 1344, "height": 768,          # SDXL's native 16:9 bucket
+        "size": (640, 360), "sizes": [(480, 270), (640, 360), (256, 224)],
+        "remove_bg": False, "crop": False, "seamless": False, "colors": 48,
     },
 }
 

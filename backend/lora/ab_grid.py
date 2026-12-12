@@ -1,5 +1,5 @@
 """A/B grid: base SDXL vs pixel-art-xl vs our LoRA on the same prompts and seeds (prompts not in the training set).
-Writes outputs/lora/ab/<stamp>_grid.png (+ _pixel.png, .json). Usage (from backend/lora): python ab_grid.py [lora ...]"""
+Writes outputs/lora/ab/<stamp>_grid.png (+ _pixel.png, .json). Usage (from backend/lora): python ab_grid.py [lora[@weight] ...] [--no-base] [--grid 64]"""
 import json
 import sys
 from datetime import datetime
@@ -17,6 +17,9 @@ def _variant(a):            # "name" or "name@0.7"
     return (a, n, float(w or 1.0))
 
 
+GRID = 32
+if "--grid" in sys.argv:
+    i = sys.argv.index("--grid"); GRID = int(sys.argv[i + 1]); del sys.argv[i:i + 2]
 ARGS = [a for a in sys.argv[1:] if a != "--no-base"]
 VARIANTS = ([] if "--no-base" in sys.argv else [("base SDXL", None, 1.0), ("pixel-art-xl", "pixel-art-xl", 1.0)]) + \
            [_variant(a) for a in (ARGS or ["ffpx"])]
@@ -26,8 +29,9 @@ SEEDS = [7, 21]
 OUT = ROOT / "outputs" / "lora" / "ab"; OUT.mkdir(parents=True, exist_ok=True)
 
 
-def grid_error(img: Image.Image, g=32) -> float:
+def grid_error(img: Image.Image, g=None) -> float:
     """Mean abs difference between the image and its g x g box-downscale scaled back up (0 = perfect pixel grid)."""
+    g = g or GRID
     a = np.asarray(img.convert("RGB").resize((256, 256), Image.BOX), dtype=np.float32)
     b = np.asarray(img.convert("RGB").resize((g, g), Image.BOX).resize((256, 256), Image.NEAREST), dtype=np.float32)
     return float(np.abs(a - b).mean())
@@ -43,7 +47,7 @@ for vname, lora, scale in VARIANTS:
             t = ASSET_TYPES[kind]
             imgs, info = generator.generate(pos, neg, seed=seed, steps=30, cfg=7.0, sampler="dpmpp_2m_karras", batch=1,
                                             width=t["width"], height=t["height"], backend="pytorch", lora=lora, lora_scale=scale)
-            px = pixel.process(imgs[0], pixel.PixelOptions(grid_w=32, grid_h=32, colors=16, remove_bg=True, crop=True))
+            px = pixel.process(imgs[0], pixel.PixelOptions(grid_w=GRID, grid_h=GRID, colors=24 if GRID >= 64 else 16, remove_bg=True, crop=True))
             ge = grid_error(imgs[0])
             cells[(vname, subj, seed)] = (imgs[0], px)
             stats.append({"variant": vname, "subject": subj, "seed": seed, "grid_error": round(ge, 2),

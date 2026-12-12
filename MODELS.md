@@ -11,10 +11,12 @@
 | Qwen3-4B-Instruct-2507 | HF snapshot 2026-12-12 | Apache-2.0 | huggingface.co/Qwen/Qwen3-4B-Instruct-2507 | ~8 GB BF16 on disk | Phase 3 LLM |
 | Qwen3-4B NVFP4 TensorRT-LLM engine | built 2026-12-12, TRT-LLM 1.2.1, FP8 KV | Apache-2.0 (derived) | `models/llm/qwen3-4b-nvfp4-engine` | 2.98 GB | NVFP4 instead of INT4: no INT4 GEMM on SM120 in TRT-LLM 1.2.1 |
 | ffpx LoRA (ours) | trained 2026-12-12, rank 16, 600 steps | own work; training images are outputs of SDXL (Open RAIL++-M) + pixel-art-xl (CreativeML Open RAIL-M): keep those licences' use restrictions | `models/lora/ffpx/ffpx.safetensors` (+ step 200/400 checkpoints) | 45 MB | style LoRA, trigger `ffpx style`, use at weight 0.6 |
+| ffpx64 LoRA (ours, ships in `styles/`) | trained 2026-12-12, rank 16, 600 steps × batch 4, 64×64 pixel grid | same terms as ffpx: derived from SDXL (CreativeML Open RAIL++-M) and pixel-art-xl outputs (CreativeML Open RAIL-M); the use-based restrictions of those licences apply to it and to images made with it | `styles/ffpx64/ffpx64.safetensors` | 45 MB | default style, trigger `ffpx style`, weight 0.6; dataset recipe: `backend/lora/make_dataset.py ffpx64 --grid 64` |
 | BGE-small-en-v1.5 (embeddings) | HF snapshot 2026-12-12 | MIT | huggingface.co/BAAI/bge-small-en-v1.5 | 128 MB | RAG over the game bible, CPU |
 | pixel-art-xl LoRA | 1.0 | CreativeML Open RAIL-M (base: SDXL base 1.0) | huggingface.co/nerijs/pixel-art-xl | 0.17 GB | Phase 4 style stand-in (user's choice); also selectable in the UI |
 
-Downloaded 2026-12-12 without an HF token (all repos public, none gated).
+All downloads are public (no Hugging Face token, none gated): `scripts/download_models.py` fetches exactly these files.
+Engines (TensorRT, TensorRT-LLM) are not distributed: `setup.ps1 -Full` builds them for the user's GPU.
 
 ## NVIDIA / third-party tools
 | Tool | Version | Licence |

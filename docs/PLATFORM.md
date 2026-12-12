@@ -26,7 +26,7 @@ WSL 3.0.5 platform installed with `--no-distribution`.
 - `nvcr.io/nvidia/tritonserver:26.11-py3` (Triton 2.75.0, 26.8 GB unpacked) starts on the GPU: CUDA memory pool on device 0,
   GPU metrics on :8002, ready in < 2 s with an empty model repository (`serving/model_repository`, explicit model control).
   The log line `CudaDriverHelper has not been initialized` is a known harmless message under WSL2.
-- Ports used in tests: Triton HTTP 127.0.0.1:8100, metrics 127.0.0.1:8102 (8000 is the FastAPI app, 8080 is Strata).
+- Ports used in tests: Triton HTTP 127.0.0.1:8100, metrics 127.0.0.1:8102 (8000 is the FastAPI app).
 
 ## Phase 2 findings (2026-12-12)
 - DCGM exporter 4.5.2 runs under Docker Desktop/WSL2 and reports device fields (util, power, clocks, FB memory,
@@ -54,12 +54,11 @@ WSL 3.0.5 platform installed with `--no-distribution`.
 - LoRA training runs natively on Windows (PyTorch 2.15 cu134, BF16 on sm_120) at 1.13 s/step; stop the Triton and
   LLM containers first (they hold ~11 GB).
 
-## Project moved (2026-12-12)
-The project moved from `C:\asset-studio` to `C:\Users\Denmark Daya\Projects\asset-studio` (all projects live under `C:\Users\Denmark Daya\Projects`).
-- Docker Desktop disk images moved with it (`docker\wsl`): WSL distro `docker-desktop` BasePath updated (HKCU Lxss) and
-  `CustomWslDistroDir` set in `%APPDATA%\Docker\settings-store.json`. `C:\ProgramData\DockerDesktop\install-settings.json`
-  still names the old default (admin-only file; the user setting overrides it).
-- uv venv: the `cpython-3.12` junction in `tools\python` and the `.venv\Scripts\python.exe` launcher embed absolute paths;
-  both were recreated, and packages with console scripts were reinstalled (`--no-deps`). Package list:
-  `requirements.lock.txt`.
-- The path contains a space: quote it in `docker run -v "...:/work"`.
+## Moving the project folder
+The project can live anywhere (paths with spaces work). If you move a working install:
+- Docker Desktop's own disk images are not part of the project unless you installed Docker with a custom data root
+  inside it; then update the WSL distro `docker-desktop` BasePath (HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss)
+  and `CustomWslDistroDir` in `%APPDATA%\Docker\settings-store.json` while Docker and WSL are stopped.
+- uv venvs store absolute paths: the `cpython-3.12-*` junction in `tools\python` and `.venv\Scripts\python.exe`.
+  Simplest fix: delete `.venv` and re-run `.\setup.ps1` (packages come from the uv cache in `.cache\uv`).
+- Quote the path in `docker run -v "<path>:/work"`.

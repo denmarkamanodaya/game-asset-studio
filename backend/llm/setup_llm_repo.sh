@@ -3,7 +3,9 @@
 set -e
 SRC=/app/all_models/inflight_batcher_llm
 R=/work/serving/llm_repository
-ENG=/work/models/llm/qwen3-4b-nvfp4-engine
+# the engine build_llm.sh made (qwen3-4b-<format>-engine); override with ENG=...
+ENG=${ENG:-$(ls -d /work/models/llm/qwen3-4b-*-engine | head -1)}
+[ -f "$ENG/config.json" ] || { echo "no engine under /work/models/llm: run build_llm.sh first"; exit 1; }
 TOK=/work/models/llm/Qwen3-4B-Instruct-2507
 FILL="python3 /app/tools/fill_template.py -i"
 rm -rf $R && mkdir -p $R && cp -r $SRC/preprocessing $SRC/postprocessing $SRC/tensorrt_llm $SRC/ensemble $SRC/tensorrt_llm_bls $R/
