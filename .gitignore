@@ -1,0 +1,17 @@
+# secrets
+.env
+# environments, caches, tools
+.venv/
+.cache/
+tools/
+node_modules/
+# large artefacts
+models/
+outputs/
+data/*.sqlite
+*.onnx
+*.engine
+*.plan
+*.safetensors
+*.nsys-rep
+__pycache__/
