@@ -1,13 +1,13 @@
 export type Asset = {
   id: string; name: string | null; asset_type: string; user_prompt: string; prompt: string; seed: number;
   cfg: number; steps: number; sampler: string; grid_w: number; grid_h: number; palette: string; colors: number;
-  raw_path: string; pixel_path: string; preview_path: string; saved: number;
+  lora: string | null; raw_path: string; pixel_path: string; preview_path: string; saved: number;
   timings: Record<string, number | string>; extra: Record<string, unknown>;
 }
 export type Config = {
   asset_types: Record<string, { label: string; grid: number; colors: number; remove_bg: boolean }>;
   samplers: string[]; palettes: string[]; grids: number[]; model: string; backends: Record<string, boolean>;
-  llm: boolean;
+  llm: boolean; loras: string[];
 }
 export type ItemCard = {
   name: string; type: string; element: string; rarity: string; stats: Record<string, number>;

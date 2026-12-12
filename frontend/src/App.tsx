@@ -58,6 +58,8 @@ function Generate({ cfg }: { cfg: Config }) {
   const [topP, setTopP] = useState(0.9)
   const [wantCard, setWantCard] = useState(true)
   const [enh, setEnh] = useState<Enhanced | null>(null)
+  const [lora, setLora] = useState(cfg.loras.includes('ffpx') ? 'ffpx' : '')
+  const [loraScale, setLoraScale] = useState(0.6)
 
   const t = cfg.asset_types[assetType]
   const pickType = (k: string) => {
@@ -84,7 +86,7 @@ function Generate({ cfg }: { cfg: Config }) {
       const body = e ? { prompt: e.prompt, negative: e.negative, subject: e.subject, item_card: e.item_card?.card ?? null }
                      : { prompt, negative }
       if (!e) setEnh(null)
-      const r = await api.generate({ ...body, asset_type: assetType, seed, steps, cfg: cfgScale, sampler, batch, backend, ...pixelOpts })
+      const r = await api.generate({ ...body, asset_type: assetType, seed, steps, cfg: cfgScale, sampler, batch, backend, lora: lora || null, lora_scale: loraScale, ...pixelOpts })
       setResults(r.results)
       setInfo(`${r.info.backend} · ${r.info.gen_ms} ms for ${r.results.length} images${r.info.triton_rpc_ms ? ` (Triton U-Net ${r.info.triton_rpc_ms} ms)` : ''} · ${r.prompt}`)
     } catch (e) { setErr(String(e)) } finally { setBusy(false) }
@@ -127,6 +129,15 @@ function Generate({ cfg }: { cfg: Config }) {
           <label>Steps: {steps}<input type="range" min={1} max={80} value={steps} onChange={e => setSteps(+e.target.value)} /></label>
           <label>CFG: {cfgScale}<input type="range" min={1} max={15} step={0.5} value={cfgScale} onChange={e => setCfgScale(+e.target.value)} /></label>
         </div>
+        <div className="two">
+          <label title="Style LoRA (PyTorch U-Net; the TensorRT engines have fixed weights)">LoRA style
+            <select value={lora} onChange={e => setLora(e.target.value)}>
+              <option value="">none (base SDXL)</option>
+              {cfg.loras.map(l => <option key={l} value={l}>{l}</option>)}
+            </select></label>
+          <label>LoRA weight: {loraScale}<input type="range" min={0} max={1.5} step={0.05} value={loraScale} disabled={!lora} onChange={e => setLoraScale(+e.target.value)} /></label>
+        </div>
+        {lora && <div style={{ color: 'var(--dim)', fontSize: 11, marginTop: -6 }}>LoRA runs on the PyTorch U-Net (backend switches automatically).</div>}
         <label>Inference backend<select value={backend} onChange={e => setBackend(e.target.value)}>
           <option value="auto">auto (Triton FP16 if ready)</option>
           {Object.entries(cfg.backends).map(([k, ok]) => <option key={k} value={k} disabled={!ok}>{k}{ok ? '' : ' (Triton down)'}</option>)}
@@ -158,7 +169,7 @@ function Generate({ cfg }: { cfg: Config }) {
             <div className="card" key={a.id}>
               <div className="checker"><img src={file(showRaw ? a.raw_path : a.preview_path, bust[a.id])} alt="" /></div>
               <div className="meta">
-                <span>seed {a.seed}</span><span>{a.grid_w}×{a.grid_h}</span><span>{String(a.extra.colors_used)} colours</span>
+                <span>seed {a.seed}</span>{a.lora && <span title="LoRA@weight">{a.lora}</span>}<span>{a.grid_w}×{a.grid_h}</span><span>{String(a.extra.colors_used)} colours</span>
                 {a.extra.remove_bg === true && Number(a.extra.bg_fraction) < 0.2 &&
                   <span style={{ color: '#ffb74d' }} title="Little background was removed: the image may have a frame or several subjects">⚠ check background</span>}
                 <img src={file(a.pixel_path, bust[a.id])} alt="native" style={{ imageRendering: 'pixelated' }} />
@@ -235,7 +246,7 @@ function Library() {
         {items.map(a => (
           <div key={a.id} className={`card ${sel.includes(a.id) ? 'sel' : ''}`} onClick={() => toggle(a.id)} style={{ cursor: 'pointer' }}>
             <div className="checker"><img src={file(a.preview_path)} alt="" /></div>
-            <div className="meta"><span>{a.name}</span><span>{a.asset_type}</span><span>seed {a.seed}</span>
+            <div className="meta"><span>{a.name}</span><span>{a.asset_type}</span><span>seed {a.seed}</span>{a.lora && <span title="LoRA@weight">{a.lora}</span>}
               <span title={a.prompt}>{a.steps} st · cfg {a.cfg} · {a.sampler}</span>
               <span>{a.timings.gen_ms_per_image} ms</span></div>
           </div>

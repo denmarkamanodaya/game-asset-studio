@@ -10,8 +10,9 @@
 | SDXL U-Net TensorRT INT8 engine | built 2026-12-12, ModelOpt 0.49 max calibration, 24 prompts × 20 steps | derived from SDXL (Open RAIL++-M) | `serving/model_repository/unet_int8` | 2.55 GB plan | cross-attention K/V kept FP16 |
 | Qwen3-4B-Instruct-2507 | HF snapshot 2026-12-12 | Apache-2.0 | huggingface.co/Qwen/Qwen3-4B-Instruct-2507 | ~8 GB BF16 on disk | Phase 3 LLM |
 | Qwen3-4B NVFP4 TensorRT-LLM engine | built 2026-12-12, TRT-LLM 1.2.1, FP8 KV | Apache-2.0 (derived) | `models/llm/qwen3-4b-nvfp4-engine` | 2.98 GB | NVFP4 instead of INT4: no INT4 GEMM on SM120 in TRT-LLM 1.2.1 |
+| ffpx LoRA (ours) | trained 2026-12-12, rank 16, 600 steps | own work; training images are outputs of SDXL (Open RAIL++-M) + pixel-art-xl (CreativeML Open RAIL-M): keep those licences' use restrictions | `models/lora/ffpx/ffpx.safetensors` (+ step 200/400 checkpoints) | 45 MB | style LoRA, trigger `ffpx style`, use at weight 0.6 |
 | BGE-small-en-v1.5 (embeddings) | HF snapshot 2026-12-12 | MIT | huggingface.co/BAAI/bge-small-en-v1.5 | 128 MB | RAG over the game bible, CPU |
-| pixel-art-xl LoRA | 1.0 | CreativeML Open RAIL-M | huggingface.co/nerijs/pixel-art-xl | ~0.2 GB | Phase 4 style stand-in (user's choice) |
+| pixel-art-xl LoRA | 1.0 | CreativeML Open RAIL-M (base: SDXL base 1.0) | huggingface.co/nerijs/pixel-art-xl | 0.17 GB | Phase 4 style stand-in (user's choice); also selectable in the UI |
 
 Downloaded 2026-12-12 without an HF token (all repos public, none gated).
 
@@ -28,6 +29,9 @@ Downloaded 2026-12-12 without an HF token (all repos public, none gated).
 | NVIDIA ModelOpt (pip) | 0.49.0 | Apache-2.0 |
 | TensorRT-LLM (in the 26.07 container) | 1.2.1 | Apache-2.0 |
 | NeMo Guardrails (pip) | 0.25.0 | Apache-2.0 |
+| NVIDIA DALI (in the Triton 26.11 container) | 2.4.0 | Apache-2.0 |
+| PEFT (pip) | 0.22.0 | Apache-2.0 |
+| matplotlib (pip) | latest at install | PSF-based (matplotlib licence) |
 | Chroma (pip) | 1.5.9 | Apache-2.0 |
 | sentence-transformers (pip) | latest at install | Apache-2.0 |
 | Prometheus | 3.17.0 | Apache-2.0 |

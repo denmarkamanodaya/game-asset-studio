@@ -47,3 +47,9 @@ WSL 3.0.5 platform installed with `--no-distribution`.
   26.07 (traceback hidden by mpi4py's excepthook), so only the OpenAI API (:9000) is exposed.
 - Git Bash rewrites `/work/...` arguments to Windows paths for `docker run`: prefix with `MSYS_NO_PATHCONV=1`.
 - `hf download --exclude "*.bin"` is taken as a file name on Windows (lock-file error): list files explicitly.
+
+## Phase 4 findings (2026-12-12)
+- DALI has no Windows build; the Triton 26.11 container already contains DALI 2.4.0 (`import nvidia.dali` works),
+  so preprocessing runs there with the project bind-mounted. NVML CPU-affinity warnings under WSL2 are harmless.
+- LoRA training runs natively on Windows (PyTorch 2.15 cu134, BF16 on sm_120) at 1.13 s/step; stop the Triton and
+  LLM containers first (they hold ~11 GB).

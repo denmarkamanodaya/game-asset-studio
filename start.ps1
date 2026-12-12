@@ -49,4 +49,4 @@ Start-Bg backend "$R\.venv\Scripts\python.exe" @('-m', 'uvicorn', 'backend.app.m
 if (Wait-Http "http://127.0.0.1:8000/api/health" 60) { Write-Host "Asset Studio up: http://127.0.0.1:8000   Grafana: http://127.0.0.1:3000" }
 else { Write-Warning "Backend did not answer in 60 s; see $logs\backend.err.log" }
 $free = (nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits) -as [int]
-if ($free -lt 4000) { Write-Warning "Only $free MiB VRAM free. Stop Strata / LM Studio / ComfyUI before generating." }
+if ($free -lt 1500) { Write-Warning "Only $free MiB VRAM free (expected ~3.4 GB with Triton + LLM loaded). Stop Strata / LM Studio / ComfyUI before generating." }

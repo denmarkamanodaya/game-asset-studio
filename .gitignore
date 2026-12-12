@@ -33,3 +33,5 @@ data/grafana/
 serving/llm_repository/
 models/llm/
 data/chroma/
+data/lora/*/prep/
+data/lora/*/_src_*

@@ -68,3 +68,23 @@ Chroma; prompt enhancer + item-card generator with temperature/top-p; NeMo Guard
   self-check rails (tens of ms here). `LLMRails.check()` runs rails without generating.
 - **Prompt engineering for diffusion:** CLIP sees 77 tokens; everything after is silently dropped. Put composition
   first, fit by priority, and keep negative prompts short (our anti-sheet negatives were being cut off).
+
+## Phase 4 – Customisation: LoRA, DALI, training
+Built: dataset → DALI GPU preprocessing → SDXL LoRA (PEFT) with AdamW + BF16 → A/B grid → LoRA selector in the UI.
+- **LoRA:** freeze W, learn ΔW = B·A with rank r ≪ d (here r = 16 → 23 M params, 0.9 % of the U-Net, 45 MB file).
+  alpha/r scales the update; B starts at zero, so training starts from the base model. Inference: add the adapter
+  (switchable, weight 0–1.5) or merge it into W. Other PEFT methods: prefix/prompt tuning, adapters, (IA)³, QLoRA
+  (LoRA on a 4-bit base). Full fine-tuning updates all weights (far more memory: weights + grads + 2 Adam states).
+- **Diffusion training objective:** add noise at a random timestep t to the clean latent, predict the noise (ε),
+  MSE loss. Loss is noisy because it depends on t: watch the EMA and the *images*, not the raw loss.
+  Text encoders and VAE stay frozen: cache latents and embeddings once (11 s instead of every step).
+- **Mixed precision:** BF16 has FP32's exponent range (no loss scaling needed, unlike FP16) with 8-bit mantissa.
+  Keep trainable weights and optimizer state in FP32, compute in BF16 (autocast). AdamW = Adam with decoupled weight
+  decay; warm-up + cosine schedule; gradient clipping. Memory levers: gradient checkpointing (recompute activations,
+  ~30 % slower), smaller batch + gradient accumulation, 8-bit optimizers.
+- **DALI:** GPU data loading/augmentation (nvJPEG decode, resize, crop, flip, normalise) to keep the GPU fed and the
+  CPU free; pipelines are graphs of operators run in batches; also a Triton backend for server-side preprocessing.
+  Linux-only → here it runs in the Triton container. Nearest-neighbour interpolation keeps pixel art crisp.
+- **Evaluation:** same prompts + seeds across variants (A/B grid), held-out prompts, a task metric (grid error) plus
+  visual checks. Over-training shows as colour cast / loss of prompt adherence: pick an earlier checkpoint or a
+  lower adapter weight. Overfitting risk grows with few images × many epochs.

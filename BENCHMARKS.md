@@ -132,3 +132,54 @@ LoRA cache at 1 %; SDXL text encoders kept in RAM and moved to the GPU only to e
 The last ~10 % is a small remaining spill; the INT8 U-Net (2.6 GB smaller) avoids it if speed matters more.
 
 ![phase 3 UI](docs/img/phase3-ui-fire-mage-v1.jpg)
+
+## Phase 4 – LoRA: DALI preprocessing + SDXL LoRA training (2026-12-12)
+Dataset `ffpx` (stand-in for your game's art): 44 images (28 characters/monsters, 16 items) made with SDXL +
+pixel-art-xl → our pixel pipeline → 32×32, 16 colours, flattened on white (`backend/lora/make_dataset.py`, 6.4 s each).
+
+![dataset](docs/img/phase4-dataset-ffpx-v1.png)
+
+| Step | Setting | Result |
+|---|---|---|
+| DALI (in `tritonserver:26.11`, DALI 2.4.0) | GPU decode → nearest-neighbour resize to 1024 → pad/centre on white → + h-flip | 44 → 88 samples in 1.96 s |
+| Cache | VAE (fp16-fix) latents + both text encoders, once | 11.5 s |
+| LoRA | rank 16 / alpha 16 on `to_q,to_k,to_v,to_out.0` (all U-Net attention) | 23.2 M trainable (0.90 % of 2.59 B) |
+| Precision | U-Net frozen in BF16, LoRA weights + AdamW state FP32, BF16 autocast, gradient checkpointing | |
+| Optimiser | AdamW (fused), lr 1e-4, wd 1e-2, 50 warm-up steps, cosine decay, grad-clip 1.0 | |
+| Run | 600 steps × batch 4 = 2,400 samples (27 epochs) | **11.3 min, 1.13 s/step, peak 7.84 GiB** |
+| Loss (MSE, ε-prediction) | EMA 0.017 → 0.013 | |
+
+(10-step smoke test at batch 2: 0.74 s/step, 6.5 GiB. Checkpointing trades ~30 % speed for memory; without it batch 4
+at 1024² would not leave room on 16 GB.)
+
+![training](docs/img/phase4-training-ffpx-v1.png)
+
+### A/B: base vs pixel-art-xl vs ffpx (same prompts + seeds, prompts not in the training set; `backend/lora/ab_grid.py`)
+"Grid error" = mean |raw − (32×32 box-downscale scaled back up)| on 0–255: how close the raw 1024² image already is
+to a clean 32×32 pixel grid (lower = cleaner).
+
+| Variant | Grid error | Notes |
+|---|---|---|
+| base SDXL | 17.4 | detailed "pixel-ish" art, sheets and scenery |
+| pixel-art-xl (1.0) | 10.0 | clean pixel art, still sheet-prone |
+| ffpx 600 steps @1.0 | 3.1 | exact 32-px grid, but overfit: washed colours, maroon/lavender cast, tinted backgrounds |
+| ffpx step 200 @1.0 | 6.4 | noisy |
+| ffpx step 400 @1.0 | 3.6 | overfit |
+| **ffpx 600 steps @0.6 (UI default)** | **11.3** | crisp outlines, good contrast, follows prompts; best overall |
+| ffpx step 200 @0.75 | 10.6 | close second |
+
+![A/B](docs/img/phase4-ab-base-pixelartxl-ffpx-v1.png)
+![A/B 32px](docs/img/phase4-ab-32px-v1.png)
+![checkpoints and weights](docs/img/phase4-ab-checkpoints-weights-v1.png)
+
+Why overfit: 44 synthetic images, 27 epochs, a narrow palette in the data. With real game art use more images, about
+10–15 epochs (≈400 steps at batch 4) or rank 8, and keep the weight at 0.6–0.8.
+Inference with a LoRA runs on the PyTorch U-Net: the TensorRT engines have fixed weights.
+
+| LoRA inference (ffpx @0.6, LLM resident) | Time |
+|---|---|
+| batch 1 | 5.7 s |
+| batch 2 | 10.7 s |
+| batch 4 in one pass (8 U-Net rows with CFG → VRAM spill) | 35.0 s |
+| **batch 4 in chunks of 2 (shipped)** | **21.3 s** |
+| switching back to Triton FP16 (engine reload) | +~30 s once |

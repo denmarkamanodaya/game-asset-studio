@@ -7,7 +7,9 @@ from diffusers import (AutoencoderKL, DDIMScheduler, DPMSolverMultistepScheduler
                        EulerAncestralDiscreteScheduler, EulerDiscreteScheduler,
                        StableDiffusionXLPipeline, UniPCMultistepScheduler)
 
-from .config import SDXL_DIR, VAE_FIX_DIR
+from .config import MODELS, SDXL_DIR, VAE_FIX_DIR
+
+LORA_DIR = MODELS / "lora"
 
 SAMPLERS = {
     "dpmpp_2m_karras": (DPMSolverMultistepScheduler, {"use_karras_sigmas": True}),
@@ -24,6 +26,7 @@ BACKENDS = {"pytorch": None, "triton-fp16": "unet_fp16", "triton-int8": "unet_in
 # The two text encoders (1.6 GB) run once per request. Keeping them in RAM and moving them to the GPU only to
 # encode (~0.15 s over PCIe 5) leaves room for the LLM next to SDXL on a 16 GB card (see BENCHMARKS.md, Phase 3).
 OFFLOAD_TEXT_ENCODERS = True
+PYTORCH_MAX_CHUNK = 2
 
 _lock = threading.Lock()
 _pipe: StableDiffusionXLPipeline | None = None
@@ -78,6 +81,32 @@ def _use_backend(pipe, backend: str):
     object.__setattr__(pipe, "unet", _triton_unets[model])
 
 
+def list_loras() -> dict:
+    """name -> .safetensors path for every LoRA under models/lora (one folder per LoRA)."""
+    out = {}
+    for f in sorted(LORA_DIR.rglob("*.safetensors")):
+        if ".cache" not in f.parts and "checkpoints" not in f.parts:
+            out[f.stem] = f
+    return out
+
+
+_loaded_loras: set = set()
+
+
+def _apply_lora(pipe, lora: str | None, scale: float):
+    """LoRAs patch the PyTorch U-Net (PEFT adapters); the TensorRT engines have fixed weights."""
+    if not lora:
+        if _loaded_loras:
+            pipe.disable_lora()
+        return
+    path = list_loras()[lora]
+    if lora not in _loaded_loras:
+        pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=lora)
+        _loaded_loras.add(lora)
+    pipe.enable_lora()
+    pipe.set_adapters([lora], adapter_weights=[scale])
+
+
 def _set_seamless(pipe, on: bool):
     """Circular padding in every conv makes the image wrap around: seamless tiles.
     (TensorRT engines are built with zero padding, so tiles always use the PyTorch U-Net.)"""
@@ -105,27 +134,35 @@ def _encode(pipe, prompt: str, negative: str, batch: int) -> dict:
 
 
 def generate(prompt: str, negative: str, *, seed: int, steps: int, cfg: float, sampler: str,
-             batch: int, width: int, height: int, seamless: bool = False, backend: str = "pytorch"):
-    if seamless:
+             batch: int, width: int, height: int, seamless: bool = False, backend: str = "pytorch",
+             lora: str | None = None, lora_scale: float = 1.0):
+    if seamless or lora:
         backend = "pytorch"
     with _lock:
         pipe = get_pipe()
         _use_backend(pipe, backend)
+        _apply_lora(pipe, lora, lora_scale)
         cls, kw = SAMPLERS[sampler]
         pipe.scheduler = cls.from_config(_base_sched_config, **kw)
         _set_seamless(pipe, seamless)
         gens = [torch.Generator("cuda").manual_seed(seed + i) for i in range(batch)]
         torch.cuda.reset_peak_memory_stats()
         torch.cuda.synchronize(); t = time.perf_counter()
-        emb = _encode(pipe, prompt, negative, batch)
-        images = pipe(**emb, num_inference_steps=steps, guidance_scale=cfg, width=width, height=height,
-                      generator=gens).images
+        # PyTorch U-Net: run in chunks of 2 (4 rows with CFG). A batch of 4 next to the resident LLM overflows 16 GB
+        # and Windows spills to shared memory (35 s instead of ~21 s). Triton engines take the whole batch.
+        chunk = PYTORCH_MAX_CHUNK if backend == "pytorch" else batch
+        images = []
+        for i in range(0, batch, chunk):
+            n = min(chunk, batch - i)
+            emb = _encode(pipe, prompt, negative, n)
+            images += pipe(**emb, num_inference_steps=steps, guidance_scale=cfg, width=width, height=height,
+                           generator=gens[i:i + n]).images
         torch.cuda.synchronize()
         ms = (time.perf_counter() - t) * 1000
         peak = torch.cuda.max_memory_allocated() / 2**30
         _set_seamless(pipe, False)
     info = {"gen_ms": round(ms), "peak_vram_gib": round(peak, 2), "seeds": [seed + i for i in range(batch)],
-            "backend": backend}
+            "backend": backend, "lora": lora, "lora_scale": lora_scale if lora else None}
     if backend != "pytorch":
         u = pipe.unet; info["triton_calls"] = u.calls; info["triton_rpc_ms"] = round(u.rpc_ms); u.calls = 0; u.rpc_ms = 0
     return images, info

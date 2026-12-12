@@ -42,6 +42,8 @@ class GenerateReq(BaseModel):
     outline: bool = False
     bg_tolerance: int = Field(48, ge=0, le=255)
     backend: str = "auto"            # auto | pytorch | triton-fp16 | triton-int8
+    lora: str | None = None          # name of a LoRA under models/lora (forces the PyTorch U-Net)
+    lora_scale: float = Field(1.0, ge=0, le=2)
     subject: str | None = None       # the user's original words when `prompt` came from the LLM enhancer
     item_card: dict | None = None    # stored with each generated asset
 
@@ -123,7 +125,8 @@ def config():
     return {"asset_types": {k: {kk: v[kk] for kk in ("label", "grid", "colors", "remove_bg", "width", "height")}
                             for k, v in ASSET_TYPES.items()},
             "samplers": list(generator.SAMPLERS), "palettes": ["adaptive", *load_palettes()],
-            "grids": [16, 32, 48], "model": MODEL_NAME, "backends": _backend_status(), "llm": llm.llm_ready()}
+            "grids": [16, 32, 48], "model": MODEL_NAME, "backends": _backend_status(), "llm": llm.llm_ready(),
+            "loras": list(generator.list_loras())}
 
 
 @app.post("/api/generate")
@@ -140,9 +143,11 @@ def generate(req: GenerateReq):
         _check_input(req.prompt)
     pos, neg = build_prompt(req.asset_type, req.prompt, req.negative)
     backend = _resolve_backend(req.backend)
+    if req.lora and req.lora not in generator.list_loras():
+        raise HTTPException(400, f"unknown LoRA {req.lora}")
     images, info = generator.generate(pos, neg, seed=seed, steps=req.steps, cfg=req.cfg, sampler=req.sampler,
                                       batch=req.batch, width=t["width"], height=t["height"], seamless=t["seamless"],
-                                      backend=backend)
+                                      backend=backend, lora=req.lora, lora_scale=req.lora_scale)
     GEN_SECONDS.labels(info["backend"], str(req.batch)).observe(info["gen_ms"] / 1000)
     opts = _opts(req.asset_type, req.grid, req.palette, req.colors, req.remove_bg, req.outline, req.bg_tolerance)
     day = OUTPUTS / datetime.now().strftime("%Y-%m-%d"); day.mkdir(exist_ok=True)
@@ -156,7 +161,8 @@ def generate(req: GenerateReq):
                    "triton_rpc_ms": info.get("triton_rpc_ms")}
         library.insert({"id": aid, "asset_type": req.asset_type, "user_prompt": req.subject or req.prompt, "prompt": pos,
                         "negative": neg, "seed": s, "cfg": req.cfg, "steps": req.steps, "sampler": req.sampler,
-                        "model": f'{MODEL_NAME} [{info["backend"]}]', "lora": None, "width": t["width"], "height": t["height"],
+                        "model": f'{MODEL_NAME} [{info["backend"]}]',
+                        "lora": f"{req.lora}@{req.lora_scale}" if req.lora else None, "width": t["width"], "height": t["height"],
                         "grid_w": opts.grid_w, "grid_h": opts.grid_h, "palette": opts.palette,
                         "colors": opts.colors, "raw_path": _rel(raw), "pixel_path": _rel(pix),
                         "preview_path": _rel(prev), "timings": timings,

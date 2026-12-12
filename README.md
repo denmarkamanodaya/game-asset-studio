@@ -39,6 +39,24 @@ Stop Strata / LM Studio / ComfyUI first.
   `tritonserver:26.07-trtllm-python-py3` container, see the scripts' headers).
 - API: `POST /api/enhance {subject, asset_type, temperature, top_p, item_card}`.
 
+## Style LoRA (Phase 4)
+UI: "LoRA style" + weight. LoRAs live in `models/lora/<name>/<name>.safetensors`; `ffpx` is ours (trigger
+`ffpx style`, added automatically), `pixel-art-xl` the downloaded stand-in. LoRAs run on the PyTorch U-Net.
+
+Train your own from your game's art:
+1. Put art in `data/lora/<name>/raw/`: PNG (any size, e.g. 32×32 sprites on white) + same-name `.txt` caption
+   starting with a trigger word (`mygame style, pixel art of a ..., full body character sprite, white background`).
+   `backend\lora\make_dataset.py` builds the stand-in set this way.
+2. Preprocess on the GPU with DALI (Linux-only, runs in the Triton container):
+
+       docker run --rm --gpus all -v C:\asset-studio:/work nvcr.io/nvidia/tritonserver:26.11-py3 `
+           python3 /work/backend/lora/dali_preprocess.py /work/data/lora/<name>
+3. Free the GPU (`.\stop.ps1`), then train (BF16, AdamW; logs loss/VRAM/time):
+
+       cd backend\lora; ..\..\.venv\Scripts\python train_lora.py <name> --steps 600 --batch 4
+   Output: `models/lora/<name>/<name>.safetensors`, logs + plot in `outputs/lora/<name>/`.
+4. Compare: `python ab_grid.py <name>` → `outputs/lora/ab/`. Restart with `.\start.ps1`; the LoRA appears in the UI.
+
 ## Inference backends (UI: "Inference backend")
 - `auto` – Triton FP16 when Triton is up, else PyTorch.
 - `pytorch` – diffusers U-Net in PyTorch FP16 (the Triton engine is unloaded to make room).
@@ -79,6 +97,7 @@ Benchmarks: `backend\bench\benchmark.py`, `backend\bench\perf_analyzer.sh`, `bac
 - `backend/bench/` – benchmark, perf_analyzer and Nsight scripts
 - `backend/monitoring/nvml_exporter.py` – Windows NVML → Prometheus exporter
 - `backend/app/llm.py`, `rag.py` – prompt enhancer, item cards, retrieval; `backend/guardrails/` – rails config
+- `backend/lora/` – dataset builder, DALI preprocessing, LoRA trainer, A/B grid
 - `backend/llm/` – TensorRT-LLM engine build, Triton LLM repository setup, server entrypoint
 - `data/bible/` – game bible (RAG source); `data/llm_calib/` – NVFP4 calibration texts
 - `serving/` – `docker-compose.yml` (Triton, LLM, DCGM exporter) and the Triton `model_repository/` (engines git-ignored)
