@@ -15,3 +15,10 @@ data/*.sqlite
 *.safetensors
 *.nsys-rep
 __pycache__/
+
+# runtime
+data/backend.pid
+frontend/dist/
+
+# Docker Desktop WSL data root (virtual disks)
+docker/wsl/
