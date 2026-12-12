@@ -88,3 +88,15 @@ Built: dataset → DALI GPU preprocessing → SDXL LoRA (PEFT) with AdamW + BF16
 - **Evaluation:** same prompts + seeds across variants (A/B grid), held-out prompts, a task metric (grid error) plus
   visual checks. Over-training shows as colour cast / loss of prompt adherence: pick an earlier checkpoint or a
   lower adapter weight. Overfitting risk grows with few images × many epochs.
+
+## Precision lab (kept on purpose)
+`models/onnx/` keeps three U-Net exports that differ only in precision, to reproduce the Phase 2 findings:
+- `unet_fp16_c`: everything FP16 → engine is fast but drifts 2–5 % per step; CFG ×7 turns that into "crowd" images.
+- `unet_mixed` (shipped): FP32 GroupNorm/LayerNorm islands → 0.2 % error, full speed.
+- `unet_mixed_attn32`: FP32 attention too → same accuracy, 4× slower (no fused flash-attention kernel).
+Try it: build into a spare Triton model, compare, generate:
+
+    docker run --rm --gpus all -v C:\asset-studio:/work nvcr.io/nvidia/tritonserver:26.11-py3 `
+        bash /work/backend/trt/build_engine.sh unet_fp16_c unet_fp16      # overwrites the served FP16 engine!
+    .venv\Scripts\python backend\trt\verify_engine.py unet_fp16            # relative error vs PyTorch
+Rebuild `unet_mixed` into `unet_fp16` afterwards to restore the shipped engine.

@@ -1,6 +1,6 @@
 """Export the SDXL U-Net (fp16) to ONNX with dynamic batch and latent size.
 Run from project root with the .venv python: backend/trt/export_unet.py
-Output: models/onnx/unet_fp16/model.onnx (+ external weight file, ~5 GB)."""
+Output: models/onnx/unet_mixed/model.onnx (+ model.onnx.data, ~5 GB); --fp32-attention -> unet_mixed_attn32."""
 import sys
 import time
 from pathlib import Path
