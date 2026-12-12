@@ -15,6 +15,22 @@ services:
       resources:
         reservations:
           devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+  llm:
+    # Separate container: TensorRT-LLM ships in its own Triton image (26.07, newest -trtllm tag).
+    image: nvcr.io/nvidia/tritonserver:26.07-trtllm-python-py3
+    container_name: asset-studio-llm
+    command: ["bash", "/work/backend/llm/serve_llm.sh"]
+    environment: ["HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1", "TRTLLM_ORCHESTRATOR=1", "PYTHONUNBUFFERED=1", "TRTLLM_KVCACHE_TRANSFER_BUFFER_SIZE=0B"]
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:8110:8000", "127.0.0.1:8111:8001"]
+    volumes:
+      - "../serving/llm_repository:/work/serving/llm_repository"
+      - "../models/llm:/work/models/llm:ro"
+      - "../backend/llm:/work/backend/llm:ro"
+    shm_size: "2gb"
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
   dcgm-exporter:
     image: nvcr.io/nvidia/k8s/dcgm-exporter:4.5.2-4.8.1-ubuntu22.04
     container_name: asset-studio-dcgm

@@ -1,6 +1,6 @@
-# Start AI Game Asset Studio (localhost only). Usage:  .\start.ps1 [-NoTriton] [-NoMonitoring] [-Rebuild]
+﻿# Start AI Game Asset Studio (localhost only). Usage:  .\start.ps1 [-NoTriton] [-NoMonitoring] [-Rebuild]
 #   UI / API   http://127.0.0.1:8000      Grafana    http://127.0.0.1:3000 (anonymous viewer)
-#   Triton     127.0.0.1:8100 (HTTP) / 8101 (gRPC) / 8102 (metrics)   Prometheus http://127.0.0.1:9090
+#   Triton     127.0.0.1:8100 (HTTP) / 8101 (gRPC) / 8102 (metrics)   LLM (OpenAI API) http://127.0.0.1:9000   Prometheus http://127.0.0.1:9090
 param([switch]$NoTriton, [switch]$NoMonitoring, [switch]$Rebuild)
 $ErrorActionPreference = 'Continue'   # native tools (docker, npm) write progress to stderr
 $R = $PSScriptRoot; Set-Location $R; . "$R\env.ps1"
@@ -24,6 +24,8 @@ if (-not $NoTriton) {
         Push-Location "$R\serving"; docker compose up -d 2>&1 | Out-Null; Pop-Location
         if (Wait-Http "http://127.0.0.1:8100/v2/models/unet_fp16/ready" 120) { Write-Host "  Triton ready (unet_fp16)" }
         else { Write-Warning "Triton not ready after 120 s: docker logs asset-studio-triton" }
+        if (Wait-Http "http://127.0.0.1:9000/v1/models" 180) { Write-Host "  LLM ready (Qwen3-4B NVFP4, OpenAI API :9000)" }
+        else { Write-Warning "LLM not ready after 180 s: docker logs asset-studio-llm" }
     }
 }
 if (-not $NoMonitoring) {

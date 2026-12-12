@@ -8,7 +8,9 @@
 
 | SDXL U-Net TensorRT FP16 engine | built 2026-12-12, TRT 11.5, batch 1–8, latent 112–144 | derived from SDXL (Open RAIL++-M) | `serving/model_repository/unet_fp16` | 5.2 GB plan, ~6.5 GB loaded | FP32 GroupNorm/LayerNorm islands |
 | SDXL U-Net TensorRT INT8 engine | built 2026-12-12, ModelOpt 0.49 max calibration, 24 prompts × 20 steps | derived from SDXL (Open RAIL++-M) | `serving/model_repository/unet_int8` | 2.55 GB plan | cross-attention K/V kept FP16 |
-| Qwen3-4B-Instruct-2507 | HF snapshot 2026-12-12 | Apache-2.0 | huggingface.co/Qwen/Qwen3-4B-Instruct-2507 | ~8 GB BF16 on disk | Phase 3 LLM (INT4 engine planned) |
+| Qwen3-4B-Instruct-2507 | HF snapshot 2026-12-12 | Apache-2.0 | huggingface.co/Qwen/Qwen3-4B-Instruct-2507 | ~8 GB BF16 on disk | Phase 3 LLM |
+| Qwen3-4B NVFP4 TensorRT-LLM engine | built 2026-12-12, TRT-LLM 1.2.1, FP8 KV | Apache-2.0 (derived) | `models/llm/qwen3-4b-nvfp4-engine` | 2.98 GB | NVFP4 instead of INT4: no INT4 GEMM on SM120 in TRT-LLM 1.2.1 |
+| BGE-small-en-v1.5 (embeddings) | HF snapshot 2026-12-12 | MIT | huggingface.co/BAAI/bge-small-en-v1.5 | 128 MB | RAG over the game bible, CPU |
 | pixel-art-xl LoRA | 1.0 | CreativeML Open RAIL-M | huggingface.co/nerijs/pixel-art-xl | ~0.2 GB | Phase 4 style stand-in (user's choice) |
 
 Downloaded 2026-12-12 without an HF token (all repos public, none gated).
@@ -24,6 +26,10 @@ Downloaded 2026-12-12 without an HF token (all repos public, none gated).
 | tritonclient (pip) | 2.75.0 | BSD-3-Clause |
 | perf-analyzer (pip, used inside a container) | 2.61.0 | BSD-3-Clause |
 | NVIDIA ModelOpt (pip) | 0.49.0 | Apache-2.0 |
+| TensorRT-LLM (in the 26.07 container) | 1.2.1 | Apache-2.0 |
+| NeMo Guardrails (pip) | 0.25.0 | Apache-2.0 |
+| Chroma (pip) | 1.5.9 | Apache-2.0 |
+| sentence-transformers (pip) | latest at install | Apache-2.0 |
 | Prometheus | 3.17.0 | Apache-2.0 |
 | Grafana OSS | 13.4.0 | AGPL-3.0 |
 | Docker Desktop | 4.102.0 | Docker Subscription Service Agreement (free for personal use / small business), accepted by the user on first launch |

@@ -30,3 +30,6 @@ serving/model_repository/*/1/
 data/run/
 data/prometheus/
 data/grafana/
+serving/llm_repository/
+models/llm/
+data/chroma/

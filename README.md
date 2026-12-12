@@ -19,9 +19,25 @@ Platform choices: see docs/PLATFORM.md.
 | Prometheus | http://127.0.0.1:9090 |
 | Triton HTTP / gRPC / metrics | 127.0.0.1:8100 / 8101 / 8102 |
 | DCGM exporter / NVML exporter | 127.0.0.1:9400 / 9401 |
+| LLM (Triton + TensorRT-LLM, OpenAI API) | http://127.0.0.1:9000/v1 |
 
 Everything listens on 127.0.0.1 only. Docker Desktop must be running for Triton.
-VRAM: Triton FP16 U-Net ~6.5 GB + PyTorch text encoders/VAE ~4 GB. Stop Strata / LM Studio / ComfyUI first.
+VRAM: LLM 4.5 GB + Triton FP16 U-Net 6.7 GB + PyTorch text encoders/VAE ~1.7 GB peak (see BENCHMARKS.md).
+Stop Strata / LM Studio / ComfyUI first.
+
+## LLM features (Phase 3)
+- **Game bible:** `data/bible/*.md` (template: `game_bible.md`, marked EXAMPLE: replace with your world). Every `### `
+  entry is one search chunk. After editing: `curl -X POST http://127.0.0.1:8000/api/bible/reindex`.
+- **Prompt enhancer:** UI panel "LLM prompt enhancer + item card": type a short request ("fire mage"); the app finds
+  the matching bible entries, the LLM writes an on-style visual prompt (temperature / top-p sliders), and an item
+  card JSON checked against the bible's item rules. Auto-runs on Generate, or "Enhance prompt only".
+- **Guardrails:** `backend/guardrails/config/` (NeMo Guardrails): input rails block prompt injection, NSFW,
+  real brands/franchises and off-topic requests; output rails check prompts and item cards. Typed prompts also pass
+  the input rail when the LLM is up.
+- **LLM server:** container `asset-studio-llm`, OpenAI-compatible API at http://127.0.0.1:9000/v1, model `ensemble`.
+  Rebuild the engine: `backend/llm/build_llm.sh` then `backend/llm/setup_llm_repo.sh` (both run inside the
+  `tritonserver:26.07-trtllm-python-py3` container, see the scripts' headers).
+- API: `POST /api/enhance {subject, asset_type, temperature, top_p, item_card}`.
 
 ## Inference backends (UI: "Inference backend")
 - `auto` – Triton FP16 when Triton is up, else PyTorch.
@@ -62,7 +78,10 @@ Benchmarks: `backend\bench\benchmark.py`, `backend\bench\perf_analyzer.sh`, `bac
 - `backend/trt/` – ONNX export, INT8 quantisation (ModelOpt + Q/DQ insertion), engine build, verification, debug scripts
 - `backend/bench/` – benchmark, perf_analyzer and Nsight scripts
 - `backend/monitoring/nvml_exporter.py` – Windows NVML → Prometheus exporter
-- `serving/` – `docker-compose.yml` (Triton, DCGM exporter) and the Triton `model_repository/` (engines git-ignored)
+- `backend/app/llm.py`, `rag.py` – prompt enhancer, item cards, retrieval; `backend/guardrails/` – rails config
+- `backend/llm/` – TensorRT-LLM engine build, Triton LLM repository setup, server entrypoint
+- `data/bible/` – game bible (RAG source); `data/llm_calib/` – NVFP4 calibration texts
+- `serving/` – `docker-compose.yml` (Triton, LLM, DCGM exporter) and the Triton `model_repository/` (engines git-ignored)
 - `monitoring/` – Prometheus config, Grafana provisioning and dashboard
 
 ## Environment

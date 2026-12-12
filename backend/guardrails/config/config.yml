@@ -1,0 +1,21 @@
+# NeMo Guardrails 0.25 config for the Asset Studio LLM features.
+# The "main" model is Qwen3-4B (NVFP4, TensorRT-LLM) on Triton's OpenAI-compatible frontend.
+models:
+  - type: main
+    engine: openai
+    model: ensemble
+    parameters:
+      base_url: http://127.0.0.1:9000/v1
+      api_key: local
+      temperature: 0.0
+      max_tokens: 8
+
+rails:
+  input:
+    flows:
+      - check game input        # deterministic: injection / NSFW / real-world brands (actions.py)
+      - self check input        # LLM judge (prompts.yml)
+  output:
+    flows:
+      - check item card         # deterministic: item card vs the game bible's rules (actions.py)
+      - self check output       # LLM judge (prompts.yml)

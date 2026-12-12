@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, file, type Asset, type Config } from './api'
+import { api, file, type Asset, type Config, type Enhanced } from './api'
 
 type Tab = 'generate' | 'library'
 
@@ -33,7 +33,7 @@ export default function App() {
 
 function Generate({ cfg }: { cfg: Config }) {
   const [assetType, setAssetType] = useState('sprite')
-  const [prompt, setPrompt] = useState('fire mage, red robe, staff')
+  const [prompt, setPrompt] = useState('fire mage')
   const [negative, setNegative] = useState('')
   const [seed, setSeed] = useState(-1)
   const [steps, setSteps] = useState(30)
@@ -53,6 +53,11 @@ function Generate({ cfg }: { cfg: Config }) {
   const [info, setInfo] = useState('')
   const [bust, setBust] = useState<Record<string, string>>({})
   const [showRaw, setShowRaw] = useState(false)
+  const [useLlm, setUseLlm] = useState(cfg.llm)
+  const [temperature, setTemperature] = useState(0.7)
+  const [topP, setTopP] = useState(0.9)
+  const [wantCard, setWantCard] = useState(true)
+  const [enh, setEnh] = useState<Enhanced | null>(null)
 
   const t = cfg.asset_types[assetType]
   const pickType = (k: string) => {
@@ -61,10 +66,25 @@ function Generate({ cfg }: { cfg: Config }) {
   }
   const pixelOpts = { grid: assetType === 'backdrop' ? null : grid, palette, colors, remove_bg: removeBg, outline, bg_tolerance: tol }
 
+  async function doEnhance(subject: string): Promise<Enhanced> {
+    const e = await api.enhance({ subject, asset_type: assetType, temperature, top_p: topP, item_card: wantCard })
+    setEnh(e); setPrompt(e.prompt); setNegative(e.negative)
+    return e
+  }
+  async function enhanceOnly() {
+    setBusy(true); setErr('')
+    try { await doEnhance(prompt) } catch (e) { setErr(String(e)) } finally { setBusy(false) }
+  }
   async function run() {
     setBusy(true); setErr('')
     try {
-      const r = await api.generate({ prompt, asset_type: assetType, negative, seed, steps, cfg: cfgScale, sampler, batch, backend, ...pixelOpts })
+      // auto-enhance a short request; a prompt that already came from the enhancer is used as-is
+      let e = enh && enh.prompt === prompt ? enh : null
+      if (!e && useLlm && cfg.llm) e = await doEnhance(prompt)
+      const body = e ? { prompt: e.prompt, negative: e.negative, subject: e.subject, item_card: e.item_card?.card ?? null }
+                     : { prompt, negative }
+      if (!e) setEnh(null)
+      const r = await api.generate({ ...body, asset_type: assetType, seed, steps, cfg: cfgScale, sampler, batch, backend, ...pixelOpts })
       setResults(r.results)
       setInfo(`${r.info.backend} · ${r.info.gen_ms} ms for ${r.results.length} images${r.info.triton_rpc_ms ? ` (Triton U-Net ${r.info.triton_rpc_ms} ms)` : ''} · ${r.prompt}`)
     } catch (e) { setErr(String(e)) } finally { setBusy(false) }
@@ -90,6 +110,16 @@ function Generate({ cfg }: { cfg: Config }) {
           </select>
         </label>
         <label>Prompt<textarea value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
+        <fieldset className="llm" disabled={!cfg.llm}>
+          <legend>LLM prompt enhancer + item card {cfg.llm ? '(Qwen3-4B NVFP4 on Triton)' : '(LLM server down)'}</legend>
+          <label className="row"><input type="checkbox" checked={useLlm} onChange={e => setUseLlm(e.target.checked)} />Enhance automatically on Generate (uses the game bible)</label>
+          <div className="two">
+            <label title="Higher = more varied wording and item ideas">Temperature: {temperature}<input type="range" min={0} max={1.5} step={0.05} value={temperature} onChange={e => setTemperature(+e.target.value)} /></label>
+            <label title="Nucleus sampling: only the most likely tokens whose probabilities add up to top-p">Top-p: {topP}<input type="range" min={0.1} max={1} step={0.05} value={topP} onChange={e => setTopP(+e.target.value)} /></label>
+          </div>
+          <label className="row"><input type="checkbox" checked={wantCard} onChange={e => setWantCard(e.target.checked)} />Also write an item card (JSON)</label>
+          <button className="ghost" disabled={busy || !prompt.trim()} onClick={enhanceOnly}>Enhance prompt only</button>
+        </fieldset>
         <label>Extra negative prompt<input value={negative} onChange={e => setNegative(e.target.value)} /></label>
         <div className="two">
           <label>Seed (-1 = random)<input type="number" value={seed} onChange={e => setSeed(+e.target.value)} /></label>
@@ -120,6 +150,7 @@ function Generate({ cfg }: { cfg: Config }) {
         {err && <div className="err">{err}</div>}
       </aside>
       <section className="work">
+        {enh && <EnhancePanel e={enh} />}
         {info && <div className="prompt">{info}</div>}
         {results.length > 0 && <div className="toolbar"><label className="row"><input type="checkbox" checked={showRaw} onChange={e => setShowRaw(e.target.checked)} />Show raw SDXL output</label></div>}
         <div className="grid">
@@ -142,6 +173,37 @@ function Generate({ cfg }: { cfg: Config }) {
         {!results.length && !busy && <p style={{ color: 'var(--dim)' }}>Pick an asset type, write a prompt and press Generate. The first run loads SDXL (about 20–40 s).</p>}
       </section>
     </main>
+  )
+}
+
+function EnhancePanel({ e }: { e: Enhanced }) {
+  const c = e.item_card?.card
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(c, null, 2)], { type: 'application/json' }))
+    const a = document.createElement('a'); a.href = url; a.download = `${(c?.name ?? 'item').toLowerCase().replace(/\W+/g, '_')}.json`; a.click()
+  }
+  return (
+    <div className="enh">
+      <div>
+        <div className="sub">“{e.subject}” → bible match: <b>{e.match}</b> · LLM {e.llm.ms} ms, {e.llm.tokens_per_s} tok/s · total {e.total_ms} ms</div>
+        <div className="chips">
+          {e.context.map(h => <span key={h.title} className="chip" title="retrieved game-bible chunk (cosine similarity)">{h.title} {h.score.toFixed(2)}</span>)}
+        </div>
+        <div className="chips">
+          {e.rails.map((r, i) => <span key={i} className={`chip ${r.allowed ? 'ok' : 'bad'}`}>{r.direction} rail{r.checked ? ` (${r.checked})` : ''}: {r.allowed ? 'pass' : `blocked by ${r.rail}`} · {r.ms} ms</span>)}
+        </div>
+      </div>
+      {c && (
+        <div className="itemcard">
+          <div className="ic-head"><b>{c.name}</b><span>{c.rarity} {c.element} {c.type}</span></div>
+          <div className="ic-stats">{Object.entries(c.stats).filter(([, v]) => v).map(([k, v]) => <span key={k}>{k.replace('_', ' ')} <b>{v}</b></span>)}</div>
+          <i>{c.flavor}</i>
+          <div className="ic-foot"><span>{c.price != null ? `${c.price} gil` : 'not for sale'}{e.item_card && e.item_card.attempts.length > 1 ? ` · repaired after: ${e.item_card.attempts[0].errors.join('; ')}` : ''}</span>
+            <button className="ghost" onClick={download}>Card JSON</button></div>
+        </div>
+      )}
+      {e.item_card && !c && <div className="err">Item card failed validation{e.item_card.blocked_by ? ` (blocked by ${e.item_card.blocked_by})` : ''}.</div>}
+    </div>
   )
 }
 

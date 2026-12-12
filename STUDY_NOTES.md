@@ -40,3 +40,31 @@ diffusers pipeline calls Triton per step. perf_analyzer, DCGM → Prometheus →
   util, power, clocks, FB memory, energy) → Prometheus → Grafana. Watch GPU util, VRAM, power, queue vs compute time.
 - **Nsight Systems:** timeline of CUDA API calls and kernels. The PyTorch run shows launch overhead (66k launches)
   and which kernels dominate; the Triton client run shows the cost is now data movement (cudaMemcpy), not compute.
+
+## Phase 3 – LLM serving, RAG, guardrails
+Built: Qwen3-4B → NVFP4 TensorRT-LLM engine → Triton (in-flight batching, OpenAI API); game bible → BGE embeddings →
+Chroma; prompt enhancer + item-card generator with temperature/top-p; NeMo Guardrails input/output rails.
+- **TensorRT-LLM workflow:** HF checkpoint → `quantize.py`/`convert_checkpoint.py` (TRT-LLM checkpoint) →
+  `trtllm-build` (engine with plugins: GEMM, GPT attention, paged context FMHA) → Triton `tensorrtllm` backend.
+  The ensemble = preprocessing (tokenise) → tensorrt_llm → postprocessing (detokenise); BLS is the Python-scripted
+  alternative. Know: max_batch_size, max_input_len / max_seq_len, max_num_tokens, paged KV cache.
+- **Quantisation formats:** weight-only INT4/INT8 (weights compressed, compute in FP16), AWQ (activation-aware
+  weight scaling), SmoothQuant (W8A8), FP8 (Hopper+), **NVFP4** (Blackwell: 4-bit float, 16-value blocks with FP8
+  scales, weights *and* activations, native tensor-core support). Hardware decides: TRT-LLM 1.2.1 has no INT4
+  weight-only GEMM for SM120 (RTX 50xx), so NVFP4 it is. Calibrate on in-domain data. FP8 KV cache halves KV memory.
+- **In-flight (continuous) batching + paged KV cache:** new requests join the running batch every iteration; KV is
+  stored in fixed blocks (32 tokens) like virtual memory. Decode is memory-bandwidth-bound, so throughput scales
+  ~linearly with concurrency (102 → 386 tok/s at 4 streams) while per-stream speed stays flat.
+  Metrics: TTFT (prefill), tokens/s per stream (decode), total throughput.
+- **Sampling:** temperature rescales logits (0 = greedy, higher = flatter); top-p keeps the smallest token set whose
+  probability sums to p; top-k keeps k tokens. Use low temperature for JSON / rule-following, higher for creativity.
+- **RAG:** chunk by meaning (one bible entry per chunk), embed with a retrieval model (BGE + its query instruction),
+  cosine similarity in a vector DB (Chroma, HNSW index), put top-k chunks in the system prompt. Grounding beats
+  fine-tuning for facts that change: edit the bible → re-index → new answers, no training.
+- **Structured output:** ask for JSON with exact keys, parse, validate against rules, feed the errors back for one
+  repair round. (Guided decoding with XGrammar in TRT-LLM is the stronger option.)
+- **NeMo Guardrails:** config.yml + Colang flows + prompts + Python actions. Input rails screen the request, output
+  rails screen the answer. Layer cheap deterministic checks (regex, schema, ranges from the bible: ms) before LLM
+  self-check rails (tens of ms here). `LLMRails.check()` runs rails without generating.
+- **Prompt engineering for diffusion:** CLIP sees 77 tokens; everything after is silently dropped. Put composition
+  first, fit by priority, and keep negative prompts short (our anti-sheet negatives were being cut off).

@@ -21,6 +21,10 @@ SAMPLERS = {
 
 BACKENDS = {"pytorch": None, "triton-fp16": "unet_fp16", "triton-int8": "unet_int8"}
 
+# The two text encoders (1.6 GB) run once per request. Keeping them in RAM and moving them to the GPU only to
+# encode (~0.15 s over PCIe 5) leaves room for the LLM next to SDXL on a 16 GB card (see BENCHMARKS.md, Phase 3).
+OFFLOAD_TEXT_ENCODERS = True
+
 _lock = threading.Lock()
 _pipe: StableDiffusionXLPipeline | None = None
 _torch_unet = None
@@ -37,8 +41,14 @@ def get_pipe() -> StableDiffusionXLPipeline:
         _pipe = StableDiffusionXLPipeline.from_pretrained(
             SDXL_DIR, vae=vae, torch_dtype=torch.float16, variant="fp16", use_safetensors=True)
         _pipe.to("cuda")
+        if OFFLOAD_TEXT_ENCODERS:
+            _pipe.text_encoder.to("cpu"); _pipe.text_encoder_2.to("cpu"); torch.cuda.empty_cache()
         _pipe.set_progress_bar_config(disable=True)
         _pipe.vae.enable_slicing()
+        # Decode in 512 px tiles (default tile = 1024, i.e. never tiles at 1024²): VAE peak ~2.3 -> ~0.7 GB.
+        _pipe.vae.enable_tiling()
+        _pipe.vae.tile_sample_min_size = 512
+        _pipe.vae.tile_latent_min_size = 64
         _base_sched_config = _pipe.scheduler.config
         load_seconds = time.perf_counter() - t
     return _pipe
@@ -78,6 +88,22 @@ def _set_seamless(pipe, on: bool):
             m.padding_mode = mode
 
 
+def _encode(pipe, prompt: str, negative: str, batch: int) -> dict:
+    tes = (pipe.text_encoder, pipe.text_encoder_2)
+    if OFFLOAD_TEXT_ENCODERS:
+        for te in tes:
+            te.to("cuda", non_blocking=True)
+    with torch.no_grad():
+        pe, npe, ppe, nppe = pipe.encode_prompt(prompt=prompt, device="cuda", num_images_per_prompt=batch,
+                                                do_classifier_free_guidance=True, negative_prompt=negative)
+    if OFFLOAD_TEXT_ENCODERS:
+        for te in tes:
+            te.to("cpu")
+        torch.cuda.empty_cache()
+    return {"prompt_embeds": pe, "negative_prompt_embeds": npe, "pooled_prompt_embeds": ppe,
+            "negative_pooled_prompt_embeds": nppe}
+
+
 def generate(prompt: str, negative: str, *, seed: int, steps: int, cfg: float, sampler: str,
              batch: int, width: int, height: int, seamless: bool = False, backend: str = "pytorch"):
     if seamless:
@@ -91,8 +117,8 @@ def generate(prompt: str, negative: str, *, seed: int, steps: int, cfg: float, s
         gens = [torch.Generator("cuda").manual_seed(seed + i) for i in range(batch)]
         torch.cuda.reset_peak_memory_stats()
         torch.cuda.synchronize(); t = time.perf_counter()
-        images = pipe(prompt=prompt, negative_prompt=negative, num_inference_steps=steps,
-                      guidance_scale=cfg, width=width, height=height, num_images_per_prompt=batch,
+        emb = _encode(pipe, prompt, negative, batch)
+        images = pipe(**emb, num_inference_steps=steps, guidance_scale=cfg, width=width, height=height,
                       generator=gens).images
         torch.cuda.synchronize()
         ms = (time.perf_counter() - t) * 1000

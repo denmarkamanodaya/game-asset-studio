@@ -37,3 +37,13 @@ WSL 3.0.5 platform installed with `--no-distribution`.
 - The Triton model repository folder was renamed `triton/` -> `serving/`: a folder named `triton` in the project root
   shadowed the `triton` Python package (torch._dynamo imports it) for scripts started from the root.
 - Bind-mounted engines load at ~120 MB/s from the Windows file system (5 GB plan ≈ 40 s).
+
+## Phase 3 findings (2026-12-12)
+- TensorRT-LLM ships only in `tritonserver:<ver>-trtllm-python-py3`; newest tag 26.07 (Triton 2.71, TRT-LLM 1.2.1,
+  TensorRT 10.14). Runs as a second container next to the 26.11 SDXL server.
+- INT4 weight-only and INT4-AWQ fail to build on the RTX 5080: "SM120 GEMM only supports nvfp4". Used NVFP4.
+- Triton's OpenAI frontend + TensorRT-LLM needs orchestrator mode (`TRTLLM_ORCHESTRATOR=1`); in leader mode MPI
+  aborts the Python process right after the models load. `--enable-kserve-frontends` also aborted the process in
+  26.07 (traceback hidden by mpi4py's excepthook), so only the OpenAI API (:9000) is exposed.
+- Git Bash rewrites `/work/...` arguments to Windows paths for `docker run`: prefix with `MSYS_NO_PATHCONV=1`.
+- `hf download --exclude "*.bin"` is taken as a file name on Windows (lock-file error): list files explicitly.

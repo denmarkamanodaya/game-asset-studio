@@ -78,3 +78,57 @@ GPU→CPU→gRPC→container every step: ~1.0 s of the 11.0 s U-Net time (engine
 would remove it, but it can't cross the Windows/WSL2 boundary.
 
 ![grafana](docs/img/phase2-grafana-v1.jpg)
+
+## Phase 3 – LLM on Triton (TensorRT-LLM), RAG, guardrails (2026-12-12)
+Model: Qwen3-4B-Instruct-2507 → **NVFP4** TensorRT-LLM 1.2.1 engine (FP8 KV cache), Triton 2.71 `inflight_batcher_llm`
+ensemble + OpenAI-compatible frontend (`backend/llm/`). Calibration: 178 in-domain samples (game-bible chunks and
+prompt-enhancer requests in the Qwen chat format), `data/llm_calib/`.
+
+| Step | Time |
+|---|---|
+| NVFP4 quantisation (ModelOpt, 178 samples) | 1 min 30 s |
+| `trtllm-build` (max batch 4, 4k context, paged KV, FP8 context FMHA) | 65 s |
+| Engine size | 2.98 GB (BF16 HF weights: 8 GB) |
+| Server start (load engine + tokenizer models) | ~25 s |
+
+LLM serving (`backend/bench/llm_bench.py`, 256-token answers, streaming):
+
+| Concurrent requests | TTFT p50 | Decode tok/s per stream | Total tok/s |
+|---|---|---|---|
+| 1 | 34 ms | 104 | 102 |
+| 2 | 22 ms | 103 | 197 |
+| 4 | 27 ms | 102 | 386 |
+
+In-flight batching: decode is memory-bandwidth-bound, so 4 streams cost almost the same per step as 1 → 3.8× throughput.
+
+Application pipeline ("fire mage", sprite + item card):
+
+| Stage | Time |
+|---|---|
+| Input rails (regex action + LLM self-check) | 30–300 ms (first call warms up) |
+| RAG retrieval (BGE-small on CPU, Chroma) | ~20 ms |
+| Prompt enhancement (≈470 prompt + 57 output tokens) | 0.6 s |
+| Item card JSON (≈320 tokens max) | 1.3 s |
+| Output rails (card rules + LLM self-check) | 35–180 ms |
+| **Total LLM side** | **2.2–3.2 s** |
+| SDXL batch of 4 (Triton FP16) | 12.9–14.2 s |
+
+### VRAM budget with the LLM resident (16 GB card)
+| Component | VRAM |
+|---|---|
+| Windows desktop + driver | 1.5 GB |
+| LLM container (engine 2.8 GB, KV 8k tokens 0.56 GB, context/runtime) | 4.5 GB |
+| SDXL U-Net TensorRT FP16 in Triton | 6.7 GB |
+| PyTorch text encoders + VAE (diffusers) | 2.6 → 1.7 GB peak after the fixes below |
+
+Fixes needed to fit: KV cache fixed at 8k tokens instead of "fraction of free memory"; TensorRT-LLM's 1 GB
+pre-allocated KV-transfer buffer (for disaggregated serving) disabled with `TRTLLM_KVCACHE_TRANSFER_BUFFER_SIZE=0B`;
+LoRA cache at 1 %; SDXL text encoders kept in RAM and moved to the GPU only to encode; VAE decode in 512 px tiles.
+
+| SDXL Triton FP16 | LLM stopped | LLM resident, before fixes | LLM resident, after fixes |
+|---|---|---|---|
+| batch 4 | 12.7 s | 34.1 s (Windows spills VRAM to shared memory) | 14.2 s |
+| batch 1 | 3.7 s | – | 4.5 s |
+The last ~10 % is a small remaining spill; the INT8 U-Net (2.6 GB smaller) avoids it if speed matters more.
+
+![phase 3 UI](docs/img/phase3-ui-fire-mage-v1.jpg)

@@ -1,4 +1,5 @@
 """FastAPI orchestrator. Run from the project root:  uvicorn backend.app.main:app --port 8000"""
+import json
 import random
 import re
 import time
@@ -12,7 +13,7 @@ from PIL import Image
 from prometheus_client import CONTENT_TYPE_LATEST, Histogram, generate_latest
 from pydantic import BaseModel, Field
 
-from . import generator, library, pixel, spritesheet
+from . import generator, library, llm, pixel, rag, spritesheet
 from .config import FRONTEND_DIST, MODEL_NAME, OUTPUTS, ROOT
 from .palettes import load_palettes
 from .templates import ASSET_TYPES, build_prompt
@@ -41,6 +42,16 @@ class GenerateReq(BaseModel):
     outline: bool = False
     bg_tolerance: int = Field(48, ge=0, le=255)
     backend: str = "auto"            # auto | pytorch | triton-fp16 | triton-int8
+    subject: str | None = None       # the user's original words when `prompt` came from the LLM enhancer
+    item_card: dict | None = None    # stored with each generated asset
+
+
+class EnhanceReq(BaseModel):
+    subject: str = Field(min_length=1, max_length=300)
+    asset_type: str = "sprite"
+    temperature: float = Field(0.7, ge=0, le=2)
+    top_p: float = Field(0.9, gt=0, le=1)
+    item_card: bool = True
 
 
 class ReprocessReq(BaseModel):
@@ -112,7 +123,7 @@ def config():
     return {"asset_types": {k: {kk: v[kk] for kk in ("label", "grid", "colors", "remove_bg", "width", "height")}
                             for k, v in ASSET_TYPES.items()},
             "samplers": list(generator.SAMPLERS), "palettes": ["adaptive", *load_palettes()],
-            "grids": [16, 32, 48], "model": MODEL_NAME, "backends": _backend_status()}
+            "grids": [16, 32, 48], "model": MODEL_NAME, "backends": _backend_status(), "llm": llm.llm_ready()}
 
 
 @app.post("/api/generate")
@@ -125,6 +136,8 @@ def generate(req: GenerateReq):
         raise HTTPException(400, f"unknown palette {req.palette}")
     t = ASSET_TYPES[req.asset_type]
     seed = req.seed if req.seed >= 0 else random.randint(0, 2**31 - 1)
+    if req.subject is None:          # typed prompts go through the input rail too (when the LLM is up)
+        _check_input(req.prompt)
     pos, neg = build_prompt(req.asset_type, req.prompt, req.negative)
     backend = _resolve_backend(req.backend)
     images, info = generator.generate(pos, neg, seed=seed, steps=req.steps, cfg=req.cfg, sampler=req.sampler,
@@ -141,16 +154,60 @@ def generate(req: GenerateReq):
         timings = {"gen_ms_batch": info["gen_ms"], "gen_ms_per_image": round(info["gen_ms"] / len(images)),
                    "post_ms": post_ms, "peak_vram_gib": info["peak_vram_gib"], "backend": info["backend"],
                    "triton_rpc_ms": info.get("triton_rpc_ms")}
-        library.insert({"id": aid, "asset_type": req.asset_type, "user_prompt": req.prompt, "prompt": pos,
+        library.insert({"id": aid, "asset_type": req.asset_type, "user_prompt": req.subject or req.prompt, "prompt": pos,
                         "negative": neg, "seed": s, "cfg": req.cfg, "steps": req.steps, "sampler": req.sampler,
                         "model": f'{MODEL_NAME} [{info["backend"]}]', "lora": None, "width": t["width"], "height": t["height"],
                         "grid_w": opts.grid_w, "grid_h": opts.grid_h, "palette": opts.palette,
                         "colors": opts.colors, "raw_path": _rel(raw), "pixel_path": _rel(pix),
                         "preview_path": _rel(prev), "timings": timings,
                         "extra": {"colors_used": ncol, "remove_bg": opts.remove_bg, "outline": opts.outline,
-                                  "bg_fraction": bgf}})
+                                  "bg_fraction": bgf, "item_card": req.item_card,
+                                  "enhanced": req.subject is not None}})
         results.append(library.get(aid))
     return {"prompt": pos, "negative": neg, "info": info, "results": results}
+
+
+def _check_input(text: str):
+    if llm.llm_ready():
+        g = llm.guard(text, "input")
+        if not g["allowed"]:
+            raise HTTPException(422, {"blocked_by": g["rail"], "message": "Blocked by the input guardrail."})
+
+
+@app.post("/api/enhance")
+def enhance(req: EnhanceReq):
+    """Guarded RAG pipeline: input rail -> retrieve game bible -> LLM prompt (+ item card) -> output rails."""
+    if req.asset_type not in ASSET_TYPES:
+        raise HTTPException(400, f"unknown asset_type {req.asset_type}")
+    if not llm.llm_ready():
+        raise HTTPException(503, "LLM server is not running (start.ps1 starts it)")
+    t = time.perf_counter()
+    rails = [llm.guard(req.subject, "input")]
+    if not rails[0]["allowed"]:
+        raise HTTPException(422, {"blocked_by": rails[0]["rail"], "rails": rails,
+                                  "message": "Blocked by the input guardrail."})
+    e = llm.enhance(req.subject, req.asset_type, req.temperature, req.top_p)
+    rails.append({**llm.guard(e["prompt"], "output"), "checked": "prompt"})
+    if not rails[-1]["allowed"]:
+        raise HTTPException(422, {"blocked_by": rails[-1]["rail"], "rails": rails,
+                                  "message": "The generated prompt was blocked by the output guardrail."})
+    card = None
+    if req.item_card:
+        card = llm.item_card(req.subject, req.temperature, req.top_p)
+        if card["card"]:
+            g = llm.guard(json.dumps(card["card"]), "output")
+            rails.append({**g, "checked": "item_card"})
+            if not g["allowed"]:
+                card = {**card, "card": None, "valid": False, "blocked_by": g["rail"]}
+    return {"subject": req.subject, "prompt": e["prompt"], "negative": e["negative"], "match": e["match"],
+            "context": e["context"], "item_card": card, "rails": rails,
+            "llm": {k: e["llm"][k] for k in ("ms", "prompt_tokens", "completion_tokens", "tokens_per_s")},
+            "total_ms": round((time.perf_counter() - t) * 1000)}
+
+
+@app.post("/api/bible/reindex")
+def bible_reindex():
+    return rag.reindex()
 
 
 @app.post("/api/assets/{asset_id}/reprocess")

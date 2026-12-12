@@ -1,0 +1,14 @@
+define bot refuse to respond
+  "Sorry, that request is outside what the asset studio can make."
+
+define flow check game input
+  $result = execute check_game_input(text=$user_message)
+  if not $result
+    bot refuse to respond
+    stop
+
+define flow check item card
+  $result = execute check_item_card(text=$bot_message)
+  if not $result
+    bot refuse to respond
+    stop
