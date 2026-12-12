@@ -54,7 +54,7 @@ Train your own from your game's art:
    `backend\lora\make_dataset.py` builds the stand-in set this way.
 2. Preprocess on the GPU with DALI (Linux-only, runs in the Triton container):
 
-       docker run --rm --gpus all -v C:\asset-studio:/work nvcr.io/nvidia/tritonserver:26.11-py3 `
+       docker run --rm --gpus all -v "C:\Users\Denmark Daya\Projects\asset-studio:/work" nvcr.io/nvidia/tritonserver:26.11-py3 `
            python3 /work/backend/lora/dali_preprocess.py /work/data/lora/<name>
 3. Free the GPU (`.\stop.ps1`), then train (BF16, AdamW; logs loss/VRAM/time):
 
@@ -71,7 +71,7 @@ Train your own from your game's art:
 
 ## Rebuilding the TensorRT engines
     .venv\Scripts\python backend\trt\export_unet.py          # ONNX, FP32 norm islands -> models\onnx\unet_mixed
-    docker run --rm --gpus all -v C:\asset-studio:/work nvcr.io/nvidia/tritonserver:26.11-py3 `
+    docker run --rm --gpus all -v "C:\Users\Denmark Daya\Projects\asset-studio:/work" nvcr.io/nvidia/tritonserver:26.11-py3 `
         bash /work/backend/trt/build_engine.sh unet_mixed unet_fp16
     .venv\Scripts\python backend\trt\quantize_int8.py         # ModelOpt calibration (checkpoint with amax values)
     .venv\Scripts\python backend\trt\insert_qdq.py            # Q/DQ ONNX -> models\onnx\unet_int8

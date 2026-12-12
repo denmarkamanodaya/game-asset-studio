@@ -1,4 +1,4 @@
-# Dot-source this (". .\env.ps1") to keep every cache and tool inside C:\asset-studio.
+# Dot-source this (". .\env.ps1") to keep every cache and tool inside this project folder.
 $R = $PSScriptRoot
 $env:UV_CACHE_DIR          = "$R\.cache\uv"
 $env:UV_PYTHON_INSTALL_DIR = "$R\tools\python"

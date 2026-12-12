@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs inside a throwaway Triton container on the server's network namespace:
-#   docker run --rm --network container:asset-studio-triton -v C:\asset-studio:/work nvcr.io/nvidia/tritonserver:26.11-py3 bash /work/backend/bench/perf_analyzer.sh
+#   docker run --rm --network container:asset-studio-triton -v "C:\Users\Denmark Daya\Projects\asset-studio:/work" nvcr.io/nvidia/tritonserver:26.11-py3 bash /work/backend/bench/perf_analyzer.sh
 # Each request = one SDXL denoising step for 1 image with CFG (batch 2), like the app sends per image.
 set -e
 pip install -q --break-system-packages perf-analyzer==2.61.0 tritonclient[http]==2.75.0 2>&1 | tail -1 || true

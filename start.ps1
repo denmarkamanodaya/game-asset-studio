@@ -10,6 +10,8 @@ foreach ($l in Get-Content "$R\.env" -ErrorAction SilentlyContinue) { if ($l -ma
 function Test-Running($name) { $f = "$run\$name.pid"; (Test-Path $f) -and (Get-Process -Id (Get-Content $f) -ErrorAction SilentlyContinue) }
 function Start-Bg($name, $exe, $argList, $wd = $R) {
     if (Test-Running $name) { Write-Host "  $name already running"; return }
+    # Start-Process joins arguments with spaces: quote any that contain one (the project path has "Denmark Daya").
+    $argList = @($argList | ForEach-Object { if ("$_" -match '\s' -and "$_" -notmatch '^".*"$') { '"' + $_ + '"' } else { $_ } })
     $p = Start-Process $exe -ArgumentList $argList -WorkingDirectory $wd -WindowStyle Hidden `
          -RedirectStandardOutput "$logs\$name.log" -RedirectStandardError "$logs\$name.err.log" -PassThru
     $p.Id | Set-Content "$run\$name.pid"; Write-Host "  $name started (PID $($p.Id))"

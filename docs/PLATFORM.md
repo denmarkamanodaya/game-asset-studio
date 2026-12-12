@@ -53,3 +53,13 @@ WSL 3.0.5 platform installed with `--no-distribution`.
   so preprocessing runs there with the project bind-mounted. NVML CPU-affinity warnings under WSL2 are harmless.
 - LoRA training runs natively on Windows (PyTorch 2.15 cu134, BF16 on sm_120) at 1.13 s/step; stop the Triton and
   LLM containers first (they hold ~11 GB).
+
+## Project moved (2026-12-12)
+The project moved from `C:\asset-studio` to `C:\Users\Denmark Daya\Projects\asset-studio` (all projects live under `C:\Users\Denmark Daya\Projects`).
+- Docker Desktop disk images moved with it (`docker\wsl`): WSL distro `docker-desktop` BasePath updated (HKCU Lxss) and
+  `CustomWslDistroDir` set in `%APPDATA%\Docker\settings-store.json`. `C:\ProgramData\DockerDesktop\install-settings.json`
+  still names the old default (admin-only file; the user setting overrides it).
+- uv venv: the `cpython-3.12` junction in `tools\python` and the `.venv\Scripts\python.exe` launcher embed absolute paths;
+  both were recreated, and packages with console scripts were reinstalled (`--no-deps`). Package list:
+  `requirements.lock.txt`.
+- The path contains a space: quote it in `docker run -v "...:/work"`.
