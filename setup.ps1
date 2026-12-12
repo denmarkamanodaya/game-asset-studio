@@ -35,10 +35,11 @@ function Invoke-Native([scriptblock]$b, $what) {
 Step "Checking the PC"
 if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { Fail "nvidia-smi not found: install the NVIDIA driver (580 or newer)" }
 $gpu = (nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv,noheader,nounits | Select-Object -First 1).Split(',').Trim()
-$cudaDrv = [regex]::Match((nvidia-smi | Out-String), 'CUDA Version:\s*([\d.]+)').Groups[1].Value
+$cudaDrv = [regex]::Match((nvidia-smi | Out-String), 'CUDA (?:UMD )?Version:\s*([\d.]+)').Groups[1].Value   # "CUDA Version" (older) / "CUDA UMD Version" (newer drivers)
 $vramGB = [math]::Round([int]$gpu[1] / 1024, 1); $cc = [double]$gpu[2]
 Ok "$($gpu[0]), $vramGB GB VRAM, compute $($gpu[2]), driver $($gpu[3]) (CUDA $cudaDrv)"
-if ([version]$cudaDrv -lt [version]'13.0') { Fail "driver supports CUDA $cudaDrv; PyTorch 2.15 needs CUDA 13 (driver 580+). Update the NVIDIA driver." }
+if (-not $cudaDrv) { Write-Warning "could not read the driver's CUDA version from nvidia-smi; continuing (PyTorch is checked below)" }
+elseif ([version]$cudaDrv -lt [version]'13.0') { Fail "driver supports CUDA $cudaDrv; PyTorch 2.15 needs CUDA 13 (driver 580+). Update the NVIDIA driver." }
 if ($cc -lt 7.5) { Fail "compute capability ${cc}: CUDA 13 needs an RTX 20-series (Turing) or newer GPU" }
 if ($vramGB -lt 7.5) { Fail "${vramGB} GB VRAM: SDXL needs at least 8 GB" }
 $vprof = if ($vramGB -ge 15) { 'high' } elseif ($vramGB -ge 11.5) { 'medium' } else { 'low' }

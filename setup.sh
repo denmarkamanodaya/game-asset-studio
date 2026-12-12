@@ -16,8 +16,9 @@ die() { echo "!! $*"; exit 1; }
 say "Checking the PC"
 command -v nvidia-smi >/dev/null || die "nvidia-smi not found: install the NVIDIA driver (580+)"
 nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv,noheader
-CUDA=$(nvidia-smi | grep -o 'CUDA Version: [0-9.]*' | awk '{print $3}')
-[ "${CUDA%%.*}" -ge 13 ] || die "driver supports CUDA $CUDA; PyTorch 2.15 needs CUDA 13 (driver 580+)"
+CUDA=$(nvidia-smi | grep -oE 'CUDA (UMD )?Version: [0-9.]+' | awk '{print $NF}')   # older / newer drivers
+if [ -z "$CUDA" ]; then echo "could not read the driver's CUDA version; continuing"
+else [ "${CUDA%%.*}" -ge 13 ] || die "driver supports CUDA $CUDA; PyTorch 2.15 needs CUDA 13 (driver 580+)"; fi
 command -v node >/dev/null || die "Node.js 20+ is needed to build the web UI"
 
 say "Python 3.12 + packages"
