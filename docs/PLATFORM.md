@@ -1,16 +1,22 @@
-# Platform decision: Windows only (no WSL / Ubuntu / Docker)
+# Platform: Windows host + Docker Desktop for Linux-only NVIDIA tools
 
-Decided 2026-12-12 by the user. Checked against package indexes and GitHub release assets that day.
+Goal (set by the user 2026-12-12): run as many NCA-GENM topics as possible on Windows. Docker Desktop
+(WSL2 backend, its own internal distro, no Ubuntu) is used only where an NVIDIA tool is Linux-only.
 
-| Planned component | Windows status (checked) | Replacement |
+| Component | Where it runs | Why |
 |---|---|---|
-| Triton Inference Server | No Windows build. Releases 2.52–2.75 ship Linux zips/containers only; the last Windows zip was a beta from before Blackwell support | FastAPI "mini-Triton": TensorRT runtime + our own dynamic batcher (max batch, queue delay) and a model repository folder, following Triton's design |
-| perf_analyzer | Linux SDK only | Own load-test script (concurrency sweep, p50/p95 latency, throughput) |
-| TensorRT | ✅ `tensorrt-cu13` 11.5 Windows wheels | — (FP16 + INT8 engines via TensorRT Python API; INT8 calibration via nvidia-modelopt) |
-| TensorRT-LLM | Windows deprecated since v0.18, being removed | ONNX Runtime GenAI (CUDA) with an INT4 ONNX model (Phase 3) |
-| NeMo Guardrails | ✅ pure Python 0.25 (no annoy / C++ build needed any more) | — |
-| Milvus | Linux / Docker only | Chroma 1.5 (Windows wheel) |
-| DALI | Linux wheels only (2.4.0 manylinux) | torchvision.transforms.v2 on GPU, structured like a DALI pipeline; DALI concepts covered in STUDY_NOTES |
-| DCGM + dcgm-exporter | Linux / datacenter only | NVML exporter (`nvidia-ml-py` + `prometheus-client`) → Prometheus 3.17 → Grafana 13.4 (portable Windows zips in tools/) |
-| Nsight Systems | ✅ Windows installer (global install, needs approval) | — |
-| Docker Compose | Needs Linux containers | `start.ps1` / `stop.ps1` start and stop processes directly |
+| FastAPI backend, React UI, pixel post-processor | Windows (.venv, Node) | native |
+| PyTorch / diffusers SDXL, LoRA training (BF16, AdamW) | Windows (.venv, torch 2.15 cu134) | native |
+| ONNX export, TensorRT engine builds (FP16/INT8) | Windows (TensorRT 11.5), and inside the Triton container if versions must match | engines are tied to one TensorRT version: build them with the TensorRT version that serves them |
+| Triton Inference Server + perf_analyzer | Docker (NGC tritonserver 26.11-py3 + -sdk) | no Windows build since before Blackwell |
+| TensorRT-LLM on Triton | Docker (NGC 26.x trtllm-python-py3) | Windows support deprecated in v0.18 |
+| DALI | Docker (NGC image) or inside the Triton DALI backend | Linux wheels only |
+| DCGM exporter | Docker, with an NVML exporter on Windows as fallback | DCGM is Linux-only; under WSL2 it may not show every field |
+| Milvus | Docker (standalone), Chroma as fallback | Linux images |
+| NeMo Guardrails, Chroma | Windows (.venv) | pure Python / Windows wheel |
+| Prometheus 3.17, Grafana 13.4 | Windows portable (tools/) | native binaries |
+| Nsight Systems 2026.5.2 | Windows portable (tools/, from NVIDIA CUDA redist zip) | no install needed |
+| Orchestration | start.ps1 / stop.ps1 + docker compose for the containers | |
+
+Docker Desktop 4.102 installed with `--backend=wsl-2 --wsl-default-data-root=C:\asset-studio\docker\wsl`.
+WSL 3.0.5 platform installed with `--no-distribution`.

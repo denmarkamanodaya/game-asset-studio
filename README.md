@@ -5,7 +5,7 @@ Platform choices: see docs/PLATFORM.md.
 
 ## Layout
 - `.venv/` – Python 3.12.16 (project-local, in tools/python) + PyTorch 2.15 cu134, TensorRT 11.5
-- `tools/` – Prometheus, Grafana (portable)
+- `tools/` – Prometheus, Grafana, Nsight Systems (portable); installers in tools/dl
 - `backend/`, `frontend/`, `models/`, `outputs/`, `data/`
 
 ## Environment
