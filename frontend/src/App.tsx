@@ -23,6 +23,7 @@ export default function App() {
         <nav>
           <button className={tab === 'generate' ? 'on' : ''} onClick={() => setTab('generate')}>Generate</button>
           <button className={tab === 'library' ? 'on' : ''} onClick={() => setTab('library')}>Library</button>
+          <a href="/learn/guide/" target="_blank" rel="noreferrer"><button>Learn ↗</button></a>
         </nav>
         <span className="status">{cfg?.model} · {status}</span>
       </header>

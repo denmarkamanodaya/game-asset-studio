@@ -3,6 +3,11 @@
 Local, Windows-native generator for style-consistent pixel-art RPG assets (RTX 5080).
 Platform choices: see docs/PLATFORM.md.
 
+## Study guide
+Open http://127.0.0.1:8000/learn/guide/ (or the **Learn** button in the app; or open `docs/guide/index.html`
+directly): what we built, why, explained simply, with figures, charts and an interactive temperature/top-p demo,
+mapped to the NCA-GENM exam topics.
+
 ## Start / stop
 
     .\start.ps1               # Triton + DCGM (Docker), Prometheus, Grafana, NVML exporter, FastAPI + UI

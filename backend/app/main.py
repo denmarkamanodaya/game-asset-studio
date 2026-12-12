@@ -268,6 +268,10 @@ def files(path: str):
     return FileResponse(p, headers={"Cache-Control": "no-cache"})
 
 
+# Study guide (docs/guide/index.html, figures in docs/img and docs/guide/img): http://127.0.0.1:8000/learn/guide/
+app.mount("/learn", StaticFiles(directory=ROOT / "docs", html=True), name="learn")
+
+
 @app.get("/metrics")
 def metrics():
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
