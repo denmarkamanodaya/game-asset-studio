@@ -1,0 +1,10 @@
+global: { scrape_interval: 2s, evaluation_interval: 5s }
+scrape_configs:
+  - job_name: asset-studio   # FastAPI: generation / post-processing histograms
+    static_configs: [{ targets: ["127.0.0.1:8000"] }]
+  - job_name: triton         # Triton: inference counts, queue/compute time, GPU stats (nv_*)
+    static_configs: [{ targets: ["127.0.0.1:8102"] }]
+  - job_name: nvml           # Windows NVML exporter (DCGM-style GPU fields)
+    static_configs: [{ targets: ["127.0.0.1:9401"] }]
+  - job_name: dcgm           # dcgm-exporter container (works under WSL2 for device-level fields)
+    static_configs: [{ targets: ["127.0.0.1:9400"] }]

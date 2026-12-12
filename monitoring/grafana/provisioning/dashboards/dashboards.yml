@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: asset-studio
+    folder: ""
+    type: file
+    options:
+      path: "${ASSET_STUDIO_DASH_DIR}"

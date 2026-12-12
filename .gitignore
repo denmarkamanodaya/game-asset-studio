@@ -22,3 +22,11 @@ frontend/dist/
 
 # Docker Desktop WSL data root (virtual disks)
 docker/wsl/
+
+# TensorRT engines live in the model repository
+serving/model_repository/*/1/
+
+# runtime state
+data/run/
+data/prometheus/
+data/grafana/

@@ -6,7 +6,7 @@ export type Asset = {
 }
 export type Config = {
   asset_types: Record<string, { label: string; grid: number; colors: number; remove_bg: boolean }>;
-  samplers: string[]; palettes: string[]; grids: number[]; model: string;
+  samplers: string[]; palettes: string[]; grids: number[]; model: string; backends: Record<string, boolean>;
 }
 async function j<T>(r: Promise<Response>): Promise<T> {
   const res = await r
@@ -18,7 +18,7 @@ const post = (u: string, body: unknown) =>
 export const api = {
   config: () => j<Config>(fetch('/api/config')),
   health: () => j<{ ok: boolean; model_loaded: boolean; load_seconds: number | null }>(fetch('/api/health')),
-  generate: (b: unknown) => j<{ prompt: string; info: { gen_ms: number; peak_vram_gib: number }; results: Asset[] }>(post('/api/generate', b)),
+  generate: (b: unknown) => j<{ prompt: string; info: { gen_ms: number; peak_vram_gib: number; backend: string; triton_rpc_ms?: number }; results: Asset[] }>(post('/api/generate', b)),
   reprocess: (id: string, b: unknown) => j<Asset>(post(`/api/assets/${id}/reprocess`, b)),
   save: (id: string, name?: string) => j<Asset>(post(`/api/assets/${id}/save`, { name })),
   library: () => j<Asset[]>(fetch('/api/library')),

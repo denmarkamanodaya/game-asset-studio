@@ -40,6 +40,7 @@ class GenerateReq(BaseModel):
     remove_bg: bool | None = None
     outline: bool = False
     bg_tolerance: int = Field(48, ge=0, le=255)
+    backend: str = "auto"            # auto | pytorch | triton-fp16 | triton-int8
 
 
 class ReprocessReq(BaseModel):
@@ -88,12 +89,30 @@ def _process_and_store(asset_id, raw_path, opts):
     return pix, prev, round(ms, 1), pixel.color_count(out), pixel.last_stats.get("bg_fraction")
 
 
+def _resolve_backend(b: str) -> str:
+    from .triton_unet import triton_ready
+    if b == "auto":
+        return "triton-fp16" if triton_ready() else "pytorch"
+    if b not in generator.BACKENDS:
+        raise HTTPException(400, f"unknown backend {b}")
+    if b != "pytorch" and not triton_ready():
+        raise HTTPException(503, f"{b}: Triton is not running (start it with start.ps1)")
+    return b
+
+
+def _backend_status():
+    """Triton backends are available when the server is up; the engine is (un)loaded on demand."""
+    from .triton_unet import triton_ready
+    up = triton_ready()
+    return {k: (True if v is None else up) for k, v in generator.BACKENDS.items()}
+
+
 @app.get("/api/config")
 def config():
     return {"asset_types": {k: {kk: v[kk] for kk in ("label", "grid", "colors", "remove_bg", "width", "height")}
                             for k, v in ASSET_TYPES.items()},
             "samplers": list(generator.SAMPLERS), "palettes": ["adaptive", *load_palettes()],
-            "grids": [16, 32, 48], "model": MODEL_NAME}
+            "grids": [16, 32, 48], "model": MODEL_NAME, "backends": _backend_status()}
 
 
 @app.post("/api/generate")
@@ -107,9 +126,11 @@ def generate(req: GenerateReq):
     t = ASSET_TYPES[req.asset_type]
     seed = req.seed if req.seed >= 0 else random.randint(0, 2**31 - 1)
     pos, neg = build_prompt(req.asset_type, req.prompt, req.negative)
+    backend = _resolve_backend(req.backend)
     images, info = generator.generate(pos, neg, seed=seed, steps=req.steps, cfg=req.cfg, sampler=req.sampler,
-                                      batch=req.batch, width=t["width"], height=t["height"], seamless=t["seamless"])
-    GEN_SECONDS.labels("pytorch", str(req.batch)).observe(info["gen_ms"] / 1000)
+                                      batch=req.batch, width=t["width"], height=t["height"], seamless=t["seamless"],
+                                      backend=backend)
+    GEN_SECONDS.labels(info["backend"], str(req.batch)).observe(info["gen_ms"] / 1000)
     opts = _opts(req.asset_type, req.grid, req.palette, req.colors, req.remove_bg, req.outline, req.bg_tolerance)
     day = OUTPUTS / datetime.now().strftime("%Y-%m-%d"); day.mkdir(exist_ok=True)
     results = []
@@ -118,10 +139,11 @@ def generate(req: GenerateReq):
         raw = day / f"{aid}_raw.png"; img.save(raw)
         pix, prev, post_ms, ncol, bgf = _process_and_store(aid, raw, opts)
         timings = {"gen_ms_batch": info["gen_ms"], "gen_ms_per_image": round(info["gen_ms"] / len(images)),
-                   "post_ms": post_ms, "peak_vram_gib": info["peak_vram_gib"], "backend": "pytorch-fp16"}
+                   "post_ms": post_ms, "peak_vram_gib": info["peak_vram_gib"], "backend": info["backend"],
+                   "triton_rpc_ms": info.get("triton_rpc_ms")}
         library.insert({"id": aid, "asset_type": req.asset_type, "user_prompt": req.prompt, "prompt": pos,
                         "negative": neg, "seed": s, "cfg": req.cfg, "steps": req.steps, "sampler": req.sampler,
-                        "model": MODEL_NAME, "lora": None, "width": t["width"], "height": t["height"],
+                        "model": f'{MODEL_NAME} [{info["backend"]}]', "lora": None, "width": t["width"], "height": t["height"],
                         "grid_w": opts.grid_w, "grid_h": opts.grid_h, "palette": opts.palette,
                         "colors": opts.colors, "raw_path": _rel(raw), "pixel_path": _rel(pix),
                         "preview_path": _rel(prev), "timings": timings,

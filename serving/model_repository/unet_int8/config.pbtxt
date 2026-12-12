@@ -1,0 +1,19 @@
+# Triton model config for the SDXL U-Net TensorRT engine. unet_int8 is replaced per model (fp16 / int8).
+name: "unet_int8"
+platform: "tensorrt_plan"
+max_batch_size: 8          # engine profile: batch 1..8 (4 images x 2 for classifier-free guidance)
+input [
+  { name: "sample"                data_type: TYPE_FP16 dims: [ 4, -1, -1 ] },
+  { name: "timestep"              data_type: TYPE_FP32 dims: [ 1 ] reshape: { shape: [ ] } },
+  { name: "encoder_hidden_states" data_type: TYPE_FP16 dims: [ 77, 2048 ] },
+  { name: "text_embeds"           data_type: TYPE_FP16 dims: [ 1280 ] },
+  { name: "time_ids"              data_type: TYPE_FP16 dims: [ 6 ] }
+]
+output [
+  { name: "latent" data_type: TYPE_FP16 dims: [ 4, -1, -1 ] }
+]
+instance_group [ { kind: KIND_GPU, count: 1 } ]
+dynamic_batching {
+  preferred_batch_size: [ 8 ]
+  max_queue_delay_microseconds: 3000
+}

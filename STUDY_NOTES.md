@@ -16,3 +16,27 @@ Built: SDXL text-to-image with seed / CFG / steps / sampler controls, 4-image ba
 - **FP16 numerics:** the stock SDXL VAE overflows in FP16; the fp16-fix VAE rescales internal activations. FP16 halves memory and uses Tensor Cores; BF16 has a wider range but less precision.
 - **Prompt engineering matters for base models:** "game sprite" made SDXL draw sprite *sheets*; rewording to "a single …, solo" plus negatives ("sprite sheet, lineup") fixed most seeds. A LoRA (Phase 4) is the stronger fix.
 - **Seamless tiles:** switching every Conv2d to circular padding makes the image wrap around at the edges.
+
+## Phase 2 – Speed: ONNX, TensorRT, INT8, Triton, monitoring
+Built: U-Net → ONNX (dynamic batch/H/W) → TensorRT FP16 and INT8 engines → Triton with dynamic batching; the app's
+diffusers pipeline calls Triton per step. perf_analyzer, DCGM → Prometheus → Grafana, Nsight Systems.
+- **ONNX → TensorRT:** the engine is built for one GPU and one TensorRT version (here 11.5, built inside the Triton
+  container that serves it). Optimisation profiles (min/opt/max shapes) define the dynamic range; TensorRT times kernel
+  "tactics" for the opt shape. The builder fuses layers (conv+bias+act, attention → one flash-attention kernel).
+- **Precision is a design choice:** TensorRT 11 networks are *strongly typed*: each layer runs in the type the ONNX
+  says. All-FP16 LayerNorm/GroupNorm statistics lost accuracy (2–5 %), and **CFG multiplies errors** in
+  `cond − uncond` by the guidance scale. Fix: FP32 islands for norms only. Upcasting attention too blocked the fused
+  attention kernel (4× slower); fused flash attention already accumulates in FP32.
+- **INT8 post-training quantisation (PTQ):** calibration runs real data through the model to record each activation's
+  range (amax, "max" calibrator); scale = amax/127. Explicit quantisation = Q/DQ nodes in the ONNX; TensorRT fuses
+  DQ→Conv←DQ into INT8 kernels. Weights: per-channel scales; activations: per-tensor. **Outliers break per-tensor
+  INT8**: the text embeddings (amax 854) feeding cross-attention K/V lost the prompt; keeping those layers FP16 (mixed
+  precision) fixed it. INT8 halves engine size and gave +17 % over FP16 here, with small visual changes.
+- **Triton:** model repository (`config.pbtxt` + versioned plan files), explicit model control (load/unload on demand),
+  `max_batch_size` + `dynamic_batching` (preferred size, queue delay). Batching only helps when a single request does
+  not saturate the GPU (compute- vs latency-bound). Metrics on :8002 (`nv_inference_*`, `nv_gpu_*`).
+- **perf_analyzer:** measures throughput/latency vs concurrency; the curve flattens where the GPU saturates.
+- **Monitoring:** NVML is the library under nvidia-smi and DCGM; DCGM exporter (works under WSL2 for device fields:
+  util, power, clocks, FB memory, energy) → Prometheus → Grafana. Watch GPU util, VRAM, power, queue vs compute time.
+- **Nsight Systems:** timeline of CUDA API calls and kernels. The PyTorch run shows launch overhead (66k launches)
+  and which kernels dominate; the Triton client run shows the cost is now data movement (cudaMemcpy), not compute.

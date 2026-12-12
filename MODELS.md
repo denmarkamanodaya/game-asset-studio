@@ -6,14 +6,24 @@
 | SDXL base 1.0 | diffusers, fp16 variant (U-Net 5.1 GB, text encoders 1.6 GB) | CreativeML Open RAIL++-M (commercial use allowed; use-based restrictions in the licence) | huggingface.co/stabilityai/stable-diffusion-xl-base-1.0 | 8.97 GiB peak, batch 4 at 1024² | refiner skipped |
 | SDXL VAE fp16-fix | 1.0 | MIT | huggingface.co/madebyollin/sdxl-vae-fp16-fix | ~0.3 GB | replaces the stock VAE, which overflows (NaN/black) in fp16 |
 
-Downloaded 2026-12-12 without an HF token (both repos are public, no gating).
+| SDXL U-Net TensorRT FP16 engine | built 2026-12-12, TRT 11.5, batch 1–8, latent 112–144 | derived from SDXL (Open RAIL++-M) | `serving/model_repository/unet_fp16` | 5.2 GB plan, ~6.5 GB loaded | FP32 GroupNorm/LayerNorm islands |
+| SDXL U-Net TensorRT INT8 engine | built 2026-12-12, ModelOpt 0.49 max calibration, 24 prompts × 20 steps | derived from SDXL (Open RAIL++-M) | `serving/model_repository/unet_int8` | 2.55 GB plan | cross-attention K/V kept FP16 |
+| Qwen3-4B-Instruct-2507 | HF snapshot 2026-12-12 | Apache-2.0 | huggingface.co/Qwen/Qwen3-4B-Instruct-2507 | ~8 GB BF16 on disk | Phase 3 LLM (INT4 engine planned) |
+| pixel-art-xl LoRA | 1.0 | CreativeML Open RAIL-M | huggingface.co/nerijs/pixel-art-xl | ~0.2 GB | Phase 4 style stand-in (user's choice) |
+
+Downloaded 2026-12-12 without an HF token (all repos public, none gated).
 
 ## NVIDIA / third-party tools
 | Tool | Version | Licence |
 |---|---|---|
 | TensorRT (pip) | 11.5.0.63 | NVIDIA TensorRT SLA |
 | Nsight Systems (redist zip) | 2026.5.2.448 | NVIDIA Software License Agreement (EULA in the archive) |
-| Triton Inference Server (NGC container) | 26.11-py3 | BSD-3-Clause (server); NGC container terms for the image |
+| Triton Inference Server (NGC container) | 26.11-py3 (Triton 2.75.0, TensorRT 11.5) | BSD-3-Clause (server); NVIDIA Software License + AI product terms for the image |
+| Triton + TensorRT-LLM (NGC container) | 26.07-trtllm-python-py3 | as above; TensorRT-LLM is Apache-2.0 |
+| DCGM exporter (NGC container) | 4.5.2-4.8.1-ubuntu22.04 | Apache-2.0 |
+| tritonclient (pip) | 2.75.0 | BSD-3-Clause |
+| perf-analyzer (pip, used inside a container) | 2.61.0 | BSD-3-Clause |
+| NVIDIA ModelOpt (pip) | 0.49.0 | Apache-2.0 |
 | Prometheus | 3.17.0 | Apache-2.0 |
 | Grafana OSS | 13.4.0 | AGPL-3.0 |
 | Docker Desktop | 4.102.0 | Docker Subscription Service Agreement (free for personal use / small business), accepted by the user on first launch |

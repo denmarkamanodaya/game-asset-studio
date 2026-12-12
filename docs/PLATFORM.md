@@ -24,6 +24,16 @@ WSL 3.0.5 platform installed with `--no-distribution`.
 ## Verified 2026-12-12 (after reboot)
 - `docker run --gpus all nvidia/cuda:13.0.0-base-ubuntu24.04 nvidia-smi` sees the RTX 5080 (driver 621.40, compute capability 12.0).
 - `nvcr.io/nvidia/tritonserver:26.11-py3` (Triton 2.75.0, 26.8 GB unpacked) starts on the GPU: CUDA memory pool on device 0,
-  GPU metrics on :8002, ready in < 2 s with an empty model repository (`triton/model_repository`, explicit model control).
+  GPU metrics on :8002, ready in < 2 s with an empty model repository (`serving/model_repository`, explicit model control).
   The log line `CudaDriverHelper has not been initialized` is a known harmless message under WSL2.
 - Ports used in tests: Triton HTTP 127.0.0.1:8100, metrics 127.0.0.1:8102 (8000 is the FastAPI app, 8080 is Strata).
+
+## Phase 2 findings (2026-12-12)
+- DCGM exporter 4.5.2 runs under Docker Desktop/WSL2 and reports device fields (util, power, clocks, FB memory,
+  energy). Profiling fields (DCGM_FI_PROF_*) are not available under WSL2. The NVML exporter on Windows stays as a
+  second source.
+- perf_analyzer: installed with pip (`perf-analyzer` 2.61) inside a throwaway Triton container on the server's
+  network namespace, so the multi-GB SDK image is not needed.
+- The Triton model repository folder was renamed `triton/` -> `serving/`: a folder named `triton` in the project root
+  shadowed the `triton` Python package (torch._dynamo imports it) for scripts started from the root.
+- Bind-mounted engines load at ~120 MB/s from the Windows file system (5 GB plan ≈ 40 s).

@@ -5,12 +5,40 @@ Platform choices: see docs/PLATFORM.md.
 
 ## Start / stop
 
-    .\start.ps1            # builds the UI if needed, starts FastAPI on http://127.0.0.1:8000
-    .\start.ps1 -Rebuild   # also rebuilds the React UI
-    .\stop.ps1             # stops only what start.ps1 started
+    .\start.ps1               # Triton + DCGM (Docker), Prometheus, Grafana, NVML exporter, FastAPI + UI
+    .\start.ps1 -NoTriton     # PyTorch backend only (no Docker)
+    .\start.ps1 -NoMonitoring # skip Prometheus / Grafana / exporters
+    .\start.ps1 -Rebuild      # also rebuild the React UI
+    .\stop.ps1                # stop everything start.ps1 started (only those processes) and the containers
+    .\stop.ps1 -KeepTriton    # leave the Triton container running
 
-SDXL needs about 9 GB of VRAM (peak 8.97 GiB for a batch of 4). Stop Strata / LM Studio / ComfyUI first;
-`start.ps1` warns when less than 10 GB is free. The model loads on the first Generate (~4 s from disk cache).
+| Service | URL |
+|---|---|
+| Asset Studio UI + API | http://127.0.0.1:8000 (Prometheus metrics at /metrics) |
+| Grafana dashboard | http://127.0.0.1:3000 (anonymous viewer; admin password in `.env`) |
+| Prometheus | http://127.0.0.1:9090 |
+| Triton HTTP / gRPC / metrics | 127.0.0.1:8100 / 8101 / 8102 |
+| DCGM exporter / NVML exporter | 127.0.0.1:9400 / 9401 |
+
+Everything listens on 127.0.0.1 only. Docker Desktop must be running for Triton.
+VRAM: Triton FP16 U-Net ~6.5 GB + PyTorch text encoders/VAE ~4 GB. Stop Strata / LM Studio / ComfyUI first.
+
+## Inference backends (UI: "Inference backend")
+- `auto` – Triton FP16 when Triton is up, else PyTorch.
+- `pytorch` – diffusers U-Net in PyTorch FP16 (the Triton engine is unloaded to make room).
+- `triton-fp16` / `triton-int8` – U-Net as a TensorRT engine on Triton; only one engine is loaded at a time
+  (switching takes ~25–40 s while Triton loads the plan).
+- Seamless tiles always use PyTorch (circular padding is not in the engines).
+
+## Rebuilding the TensorRT engines
+    .venv\Scripts\python backend\trt\export_unet.py          # ONNX, FP32 norm islands -> models\onnx\unet_mixed
+    docker run --rm --gpus all -v C:\asset-studio:/work nvcr.io/nvidia/tritonserver:26.11-py3 `
+        bash /work/backend/trt/build_engine.sh unet_mixed unet_fp16
+    .venv\Scripts\python backend\trt\quantize_int8.py         # ModelOpt calibration (checkpoint with amax values)
+    .venv\Scripts\python backend\trt\insert_qdq.py            # Q/DQ ONNX -> models\onnx\unet_int8
+    docker run ... build_engine.sh unet_int8 unet_int8
+    .venv\Scripts\python backend\trt\verify_engine.py unet_fp16   # compare with PyTorch (Triton running)
+Benchmarks: `backend\bench\benchmark.py`, `backend\bench\perf_analyzer.sh`, `backend\bench\nsys_capture.ps1` (see BENCHMARKS.md).
 
 ## Using it
 - **Generate tab:** asset type (character sprite, item/skill icon, seamless map tile, battle backdrop),
@@ -31,7 +59,11 @@ SDXL needs about 9 GB of VRAM (peak 8.97 GiB for a batch of 4). Stop Strata / LM
 - `data/library.sqlite` – asset metadata (prompt, seed, CFG, steps, sampler, model, LoRA, sizes, timings)
 - `data/palettes.json` – fixed palettes (add your own hex lists here)
 - `tools/` – Python, Prometheus, Grafana, Nsight Systems (portable), logs
-- `/metrics` – Prometheus metrics (generation and post-processing histograms)
+- `backend/trt/` – ONNX export, INT8 quantisation (ModelOpt + Q/DQ insertion), engine build, verification, debug scripts
+- `backend/bench/` – benchmark, perf_analyzer and Nsight scripts
+- `backend/monitoring/nvml_exporter.py` – Windows NVML → Prometheus exporter
+- `serving/` – `docker-compose.yml` (Triton, DCGM exporter) and the Triton `model_repository/` (engines git-ignored)
+- `monitoring/` – Prometheus config, Grafana provisioning and dashboard
 
 ## Environment
 Every cache (uv, pip, npm, Hugging Face, temp files) stays inside this folder: `. .\env.ps1`.

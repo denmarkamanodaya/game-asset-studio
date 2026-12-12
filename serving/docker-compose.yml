@@ -1,0 +1,26 @@
+# Containers for Linux-only NVIDIA tools. Started/stopped by start.ps1 / stop.ps1.
+name: asset-studio
+services:
+  triton:
+    image: nvcr.io/nvidia/tritonserver:26.11-py3
+    container_name: asset-studio-triton
+    command: >
+      tritonserver --model-repository=/models --model-control-mode=explicit
+      --load-model=unet_fp16 --exit-on-error=false --disable-auto-complete-config
+      --log-verbose=0 --allow-metrics=true --metrics-interval-ms=1000
+    ports: ["127.0.0.1:8100:8000", "127.0.0.1:8101:8001", "127.0.0.1:8102:8002"]
+    volumes: ["./model_repository:/models"]
+    shm_size: "2gb"
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+  dcgm-exporter:
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:4.5.2-4.8.1-ubuntu22.04
+    container_name: asset-studio-dcgm
+    cap_add: [SYS_ADMIN]
+    ports: ["127.0.0.1:9400:9400"]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]

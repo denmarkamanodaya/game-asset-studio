@@ -46,6 +46,7 @@ function Generate({ cfg }: { cfg: Config }) {
   const [removeBg, setRemoveBg] = useState(true)
   const [outline, setOutline] = useState(false)
   const [tol, setTol] = useState(48)
+  const [backend, setBackend] = useState('auto')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [results, setResults] = useState<Asset[]>([])
@@ -63,9 +64,9 @@ function Generate({ cfg }: { cfg: Config }) {
   async function run() {
     setBusy(true); setErr('')
     try {
-      const r = await api.generate({ prompt, asset_type: assetType, negative, seed, steps, cfg: cfgScale, sampler, batch, ...pixelOpts })
+      const r = await api.generate({ prompt, asset_type: assetType, negative, seed, steps, cfg: cfgScale, sampler, batch, backend, ...pixelOpts })
       setResults(r.results)
-      setInfo(`${r.info.gen_ms} ms for ${r.results.length} images · peak ${r.info.peak_vram_gib} GiB · ${r.prompt}`)
+      setInfo(`${r.info.backend} · ${r.info.gen_ms} ms for ${r.results.length} images${r.info.triton_rpc_ms ? ` (Triton U-Net ${r.info.triton_rpc_ms} ms)` : ''} · ${r.prompt}`)
     } catch (e) { setErr(String(e)) } finally { setBusy(false) }
   }
   async function reapply() {
@@ -96,6 +97,10 @@ function Generate({ cfg }: { cfg: Config }) {
           <label>Steps: {steps}<input type="range" min={1} max={80} value={steps} onChange={e => setSteps(+e.target.value)} /></label>
           <label>CFG: {cfgScale}<input type="range" min={1} max={15} step={0.5} value={cfgScale} onChange={e => setCfgScale(+e.target.value)} /></label>
         </div>
+        <label>Inference backend<select value={backend} onChange={e => setBackend(e.target.value)}>
+          <option value="auto">auto (Triton FP16 if ready)</option>
+          {Object.entries(cfg.backends).map(([k, ok]) => <option key={k} value={k} disabled={!ok}>{k}{ok ? '' : ' (Triton down)'}</option>)}
+        </select></label>
         <label>Sampler<select value={sampler} onChange={e => setSampler(e.target.value)}>
           {cfg.samplers.map(s => <option key={s} value={s}>{SAMPLER_LABEL[s] ?? s}</option>)}</select></label>
         <hr style={{ borderColor: 'var(--line)', width: '100%' }} />
