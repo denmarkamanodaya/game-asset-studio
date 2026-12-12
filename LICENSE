@@ -19,8 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-The models this software downloads (Stable Diffusion XL, pixel-art-xl, Qwen3, BGE) and
-the NVIDIA containers it uses are NOT covered by this licence: each has its own licence,
-listed in MODELS.md. In particular SDXL's CreativeML Open RAIL++-M licence carries
-use-based restrictions that also apply to images and LoRAs you make with it.
